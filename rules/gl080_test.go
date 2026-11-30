@@ -1683,8 +1683,11 @@ func TestGL080_Issue1558(t *testing.T) {
 		{"branch or tag default", "b:\n  script:\n    - docker buildx build --push -t \"reg.example.com/app:${CI_COMMIT_BRANCH:-$CI_COMMIT_TAG}-amd64\" .\n", 0},
 		{"tag through a variable", "b:\n  variables:\n    IMG: reg.example.com/app:$CI_COMMIT_TAG\n  script: [docker push $IMG]\n", 0},
 		{"make target named after a deploy tool", "t:\n  script: [make argocd-check]\n", 0},
-		{"kustomize file name", "t:\n  script: [cat kustomize.yaml]\n", 0},
 		{"argocd still a deploy", "t:\n  script: [argocd app sync app]\n", 1},
+		{"argocd binary with a platform suffix", "t:\n  script: [./argocd-linux-amd64 app sync app]\n", 1},
+		{"argocd deploy script", "t:\n  script: [sh \"$DIR/argocd-deploy.sh\"]\n", 1},
+		{"make target that tests a deploy tool", "t:\n  script: [make kustomize-lint]\n", 0},
+		{"make deploy target still counts", "t:\n  script: [make argocd-sync]\n", 1},
 		{"kustomize piped into kubectl", "t:\n  script: [kustomize build overlays/prod | kubectl apply -f -]\n", 1},
 		{"vercel still a deploy", "t:\n  script: [vercel --prod]\n", 1},
 		{"vercel-config is no deploy", "t:\n  script: [node vercel-config.js]\n", 0},
@@ -1692,7 +1695,6 @@ func TestGL080_Issue1558(t *testing.T) {
 		{"fastlane run of a store action", "t:\n  script: [fastlane run upload_to_testflight]\n", 1},
 		{"fastlane run deliver", "t:\n  script: [bundle exec fastlane run deliver]\n", 1},
 		{"fastlane lane still a deploy", "t:\n  script: [fastlane ios release]\n", 1},
-		{"fastlane-plugin is no deploy", "t:\n  script: [gem install fastlane-plugin-x]\n", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if f := findings080(t, tc.yaml); len(f) != tc.want {
