@@ -147,7 +147,7 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 		}
 		for _, line := range lines {
 			if pushLine == nil && releasePushRe.MatchString(line.Value) {
-				target := expandVars(line.Value, vars, "", 0)
+				target := gl045PushTarget(expandVars(line.Value, vars, "", 0))
 				if !ephemeralTagRe.MatchString(target) && !internalRegistryLatestRe.MatchString(target) {
 					pushLine = line
 				}
@@ -211,4 +211,24 @@ func gl045UsedTemplates(in *Inheritance, doc *yaml.Node) map[string]bool {
 		}
 	})
 	return used
+}
+
+// skopeoDestRe matches a docker:// operand of a skopeo command.
+var skopeoDestRe = mustCompilePrefiltered(`docker://[^\s|;&"']+`)
+
+// gl045PushTarget returns the part of a push line that names where it pushes.
+// skopeo copy reads from its first docker:// operand and writes to its last,
+// so only the last counts: a copy of a per-branch build to an external
+// :latest is a release, whatever the source's tag (#1558 sample). Other push
+// lines are taken whole.
+func gl045PushTarget(line string) string {
+	if !strings.Contains(line, "skopeo") {
+		return line
+	}
+	ops := skopeoDestRe.FindAllStringIndex(line, -1)
+	if len(ops) == 0 {
+		return line
+	}
+	last := ops[len(ops)-1]
+	return line[last[0]:last[1]]
 }

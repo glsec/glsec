@@ -615,6 +615,7 @@ var prefilterTable = map[string]prefilterLits{
 	"dapi[a-h0-9]{32}":                                          {anyOf: []string{"dapi"}},
 	"dckr_(?:pat|oat)_[A-Za-z0-9_-]{20,}":                       {anyOf: []string{"dckr_pat_", "dckr_oat_"}},
 	"do[opr]_v1_[a-f0-9]{64}":                                   {anyOf: []string{"doo_v1_", "dop_v1_", "dor_v1_"}},
+	"docker://[^\\s|;&\"']+":                                    {anyOf: []string{"docker://"}},
 	"dp\\.pt\\.[A-Za-z0-9]{43}":                                 {anyOf: []string{"dp.pt."}},
 	"dt0c01\\.[A-Z0-9]{24}\\.[A-Z0-9]{64}":                      {anyOf: []string{"dt0c01."}},
 	"duffel_(?:test|live)_[A-Za-z0-9_-]{40,}":                   {anyOf: []string{"duffel_test_", "duffel_live_"}},

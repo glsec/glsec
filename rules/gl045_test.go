@@ -327,6 +327,8 @@ func TestGL045_InheritedAndIndirectJobs(t *testing.T) {
 		{"library template stays reported", ".release-image:\n  stage: release\n  script:\n    - docker push reg.example.com/app:$CI_COMMIT_TAG\n", 1, ".release-image"},
 		{"disabled by rules", "release:\n  stage: release\n  script:\n    - docker buildx bake ci --push\n  rules:\n    - when: never\n", 0, ""},
 		{"disabled through the template's rules", ".off:\n  rules:\n    - when: never\nrelease:\n  extends: .off\n  stage: release\n  script:\n    - docker push reg.example.com/app:$CI_COMMIT_TAG\n", 0, ""},
+		{"skopeo copy of a branch build to an external latest", "release:\n  stage: release\n  variables:\n    SRC: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG\n    DST: ext.example.com/app:latest\n  script:\n    - skopeo copy --all docker://$SRC docker://$DST\n", 1, "release"},
+		{"skopeo copy to a branch tag", "release:\n  stage: release\n  script:\n    - skopeo copy docker://reg.example.com/a:1 docker://reg.example.com/a:$CI_COMMIT_REF_SLUG\n", 0, ""},
 		{"rules with a runnable entry", "release:\n  stage: release\n  script:\n    - docker push reg.example.com/app:$CI_COMMIT_TAG\n  rules:\n    - if: $CI_COMMIT_TAG\n    - when: never\n", 1, "release"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
