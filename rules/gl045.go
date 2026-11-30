@@ -102,18 +102,9 @@ var releaseSigningRe = mustCompilePrefiltered(
 func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 	var findings []finding.Finding
 	in := NewInheritance(doc)
-	used := gl045UsedTemplates(in, doc)
 	fileVars := literalVariables(parser.FindKey(in.mapping, "variables"))
 
-	parser.EachJob(doc, func(name *yaml.Node, own *yaml.Node) {
-		// A hidden template never runs itself. When a job in this file
-		// extends it or merges it in through a YAML anchor, that job is
-		// judged with what it inherits; a template nobody here uses is a
-		// library template and is judged as written.
-		if strings.HasPrefix(name.Value, ".") && used[name.Value] {
-			return
-		}
-		job := in.Effective(own)
+	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
 		if !IsDeployLikeJob(name.Value, job) {
 			return
 		}
@@ -121,8 +112,9 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 		if mrScopedEnv(parser.FindKey(job, "environment")) {
 			return
 		}
-		// A job disabled by rules: (every entry when: never) never runs.
-		if rules := in.Key(own, "rules"); rules != nil && rules.Kind == yaml.SequenceNode && onlyNever(rules) {
+		// A job disabled by rules: (every entry when: never, also through
+		// extends:) never runs.
+		if rules := in.Key(job, "rules"); rules != nil && rules.Kind == yaml.SequenceNode && onlyNever(rules) {
 			return
 		}
 
@@ -145,10 +137,16 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 		for k, v := range literalVariables(parser.FindKey(job, "variables")) {
 			vars[k] = v
 		}
+		// A rules: entry that sets a variable replaces it where the entry
+		// matches (a tag-only entry pushing :$CI_COMMIT_TAG), so its other
+		// values tell nothing about that run.
+		for _, name := range rulesVariableNames(in.Key(job, "rules")) {
+			delete(vars, name)
+		}
 		for _, line := range lines {
 			if pushLine == nil && releasePushRe.MatchString(line.Value) {
-				target := gl045PushTarget(expandVars(line.Value, vars, "", 0))
-				if !ephemeralTagRe.MatchString(target) && !internalRegistryLatestRe.MatchString(target) {
+				if !gl045NotRelease(gl045PushTarget(line.Value)) &&
+					!gl045NotRelease(gl045PushTarget(expandVars(line.Value, vars, "", 0))) {
 					pushLine = line
 				}
 			}
@@ -180,37 +178,29 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 	return findings
 }
 
-// gl045UsedTemplates returns the hidden templates that a job of this file
-// runs: through extends:, directly or through other templates, or merged in
-// through a YAML anchor, which leaves the template's script nodes in the job.
-func gl045UsedTemplates(in *Inheritance, doc *yaml.Node) map[string]bool {
-	used := map[string]bool{}
-	scripts := map[*yaml.Node]bool{}
-	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
-		if strings.HasPrefix(name.Value, ".") {
-			return
+// gl045NotRelease reports a push target that is a per-MR preview, a moving
+// branch tag or the own registry's :latest.
+func gl045NotRelease(target string) bool {
+	return ephemeralTagRe.MatchString(target) || internalRegistryLatestRe.MatchString(target)
+}
+
+// rulesVariableNames returns the names that the entries of a rules: list set
+// in their variables:.
+func rulesVariableNames(rules *yaml.Node) []string {
+	if rules == nil || rules.Kind != yaml.SequenceNode {
+		return nil
+	}
+	var names []string
+	for _, entry := range rules.Content {
+		vars := parser.FindKey(entry, "variables")
+		if vars == nil || vars.Kind != yaml.MappingNode {
+			continue
 		}
-		for _, base := range in.extendsAncestors(job) {
-			used[base] = true
+		for i := 0; i+1 < len(vars.Content); i += 2 {
+			names = append(names, vars.Content[i].Value)
 		}
-		for _, key := range []string{"before_script", "script", "after_script"} {
-			if n := parser.FindKey(job, key); n != nil {
-				scripts[n] = true
-			}
-		}
-	})
-	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
-		if !strings.HasPrefix(name.Value, ".") || used[name.Value] {
-			return
-		}
-		for _, key := range []string{"before_script", "script", "after_script"} {
-			if n := parser.FindKey(job, key); n != nil && scripts[n] {
-				used[name.Value] = true
-				return
-			}
-		}
-	})
-	return used
+	}
+	return names
 }
 
 // skopeoDestRe matches a docker:// operand of a skopeo command.
