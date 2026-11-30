@@ -1265,7 +1265,49 @@ func perRunImage(image string) bool {
 			}
 		}
 	}
-	return commitDerived(image)
+	return tagLedImage(image) || commitDerived(image)
+}
+
+// tagLedImage reports an image whose tag starts with $CI_COMMIT_TAG (#1558).
+// Outside a tag pipeline the variable is empty, so the reference ends in : or
+// its tag starts with - or ., which Docker rejects: the push can only happen
+// in a tag pipeline, which GL080 reads as guarded. A fixed prefix
+// (app:v$CI_COMMIT_TAG) leaves a valid tag on a branch and doesn't count.
+func tagLedImage(image string) bool {
+	image = strings.Trim(image, `"'`)
+	slash := strings.LastIndex(image, "/")
+	colon := strings.LastIndex(image, ":")
+	if colon < 0 || colon < slash {
+		return false
+	}
+	return tagLedWord(image[colon+1:])
+}
+
+// tagLedWord reports a word that starts with $CI_COMMIT_TAG, also through a
+// parameter expansion that keeps it empty when the variable is
+// (${CI_COMMIT_TAG#v}); a default or alternative counts only when its word
+// is per run or tag-led itself.
+func tagLedWord(w string) bool {
+	const name = "CI_COMMIT_TAG"
+	switch {
+	case strings.HasPrefix(w, "$"+name):
+		rest := w[1+len(name):]
+		return rest == "" || !isVarNameByte(rest[0])
+	case strings.HasPrefix(w, "${"+name):
+		rest := w[2+len(name):]
+		if rest == "" {
+			return false
+		}
+		if rest[0] == '}' {
+			return true
+		}
+		return perRunExpansion(rest)
+	}
+	return false
+}
+
+func isVarNameByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 // perRunExpansion reports whether the operator that follows a per-run
@@ -1293,7 +1335,7 @@ func perRunExpansion(rest string) bool {
 				depth--
 				if depth == 0 {
 					word := strings.Trim(op[1:j], `"'`)
-					return word != "" && perRunImage(word)
+					return word != "" && (perRunImage(word) || tagLedWord(word))
 				}
 			}
 		}
