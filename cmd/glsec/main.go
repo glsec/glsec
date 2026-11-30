@@ -117,7 +117,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "usage: glsec [flags] [file]")
 		_, _ = fmt.Fprintln(stderr, "       glsec explain <RULE-ID>")
 		_, _ = fmt.Fprintln(stderr, "       glsec list [--format text|json] [--owasp CICD-SEC-N]")
-		_, _ = fmt.Fprintln(stderr, "       glsec inventory [--format cyclonedx] [file]")
+		_, _ = fmt.Fprintln(stderr, "       glsec inventory [--format cyclonedx|jobs] [file]")
 		_, _ = fmt.Fprintln(stderr, "       If no file is given, glsec looks for .gitlab-ci.yml in the current directory.")
 		_, _ = fmt.Fprintln(stderr, "       A file named - reads the pipeline from stdin; --stdin-filename names it.")
 		_, _ = fmt.Fprintln(stderr, "       Flags may appear before or after files; -- ends flag parsing.")

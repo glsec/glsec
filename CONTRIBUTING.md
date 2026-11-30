@@ -422,7 +422,7 @@ All other files, such as Markdown, fixtures and images, get the same license fro
 
 ## Code review
 
-Every change to `main` goes through a pull request. Before it is merged, the reviewer checks the following. Today the reviewer is the maintainer ([GOVERNANCE.md](GOVERNANCE.md#roles)), who applies the same checks to their own pull requests.
+Every change to `main` goes through a pull request. Before it is merged, the reviewer checks the following. The reviewer is a maintainer ([GOVERNANCE.md](GOVERNANCE.md#roles)), who applies the same checks to their own pull requests.
 
 - **Correctness.** The change does what the issue asks, and the tests cover it: a new rule has flagged, clean and edge-case tests and a fixture; a bug fix has a test that fails without the fix. CI is green, including the coverage floors.
 - **False positives.** A new or changed rule has been run against real pipelines, and the pull request says how many findings it adds or removes (see [Avoiding false positives](#avoiding-false-positives)).
@@ -446,7 +446,7 @@ A new push removes the label again, so it always reflects the reviewed code — 
 - **PR descriptions:** write the context here — what the rule detects, why it matters, how to test it, any edge cases considered.
 - One branch per issue; one PR per branch.
 - **Allow edits by maintainers:** keep the box "Allow edits and access to secrets by maintainers" ticked when you open a pull request from a fork (it is on by default). `main` moves quickly, and with it a maintainer can rebase your branch, resolve a conflict or fix a small detail directly, instead of asking you for another round. Your commits keep your authorship and sign-off. GitHub only offers the option for forks in a personal account; if you work from a fork owned by an organization, say so in the pull request.
-- **Tests:** new functionality and bug fixes come with tests in the same PR. A new rule needs its fixture and unit tests (see above); a bug fix needs a test that fails without the fix. The required checks must pass before merging: the build, the tests on Linux, macOS and Windows, lint, branch coverage, fixture validation, license headers, DCO, the sensitive paths gate and the security checks. Fuzzing and CodeQL run on every change as well, but they are not required checks.
+- **Tests:** new functionality and bug fixes come with tests in the same PR. A new rule needs its fixture and unit tests (see above); a bug fix needs a test that fails without the fix. The required checks must pass before merging: the build, the tests on Linux, macOS and Windows, lint, branch coverage, fixture validation, license headers, DCO, the sensitive paths gate and the security checks zizmor, cfgaudit, govulncheck, OSV-Scanner, dependency review, Trivy, hadolint and dockle. Fuzzing, CodeQL, pinact, the version-pin check and the extra test jobs (Windows on Arm, the `go.mod` floor) run on every change as well, but they are not required checks.
 
 ## Engage with the problem, not just the ticket
 

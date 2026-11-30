@@ -73,6 +73,13 @@ glsec --no-exit-codes .gitlab-ci.yml
 # skip rules for keywords your GitLab version doesn't have yet
 glsec --gitlab-version 16.0 .gitlab-ci.yml
 
+# also run ShellCheck on every script block, with a binary outside PATH
+# (see ShellCheck integration: docs/shellcheck.md)
+glsec --shellcheck-path /opt/bin/shellcheck .gitlab-ci.yml
+
+# print the version and exit
+glsec --version
+
 # no ANSI colours (also when NO_COLOR is set)
 glsec --no-color .gitlab-ci.yml
 
