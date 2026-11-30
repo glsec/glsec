@@ -130,11 +130,14 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 		// The push target is read with the job's variables: expanded, as
 		// GitLab does, so an own-registry :latest or a per-branch tag held
 		// in a variable is recognised like the literal one.
+		// In a job that runs only in tag pipelines the ref name and slug are
+		// the tag, so a push of :$CI_COMMIT_REF_NAME is a versioned release.
+		tagOnly := gl045TagOnly(in.Key(job, "rules"), in.Key(job, "only"))
 		vars := map[string]string{}
 		for k, v := range fileVars {
 			vars[k] = v
 		}
-		for k, v := range literalVariables(parser.FindKey(job, "variables")) {
+		for k, v := range literalVariables(parser.FindKey(in.Effective(job), "variables")) {
 			vars[k] = v
 		}
 		// A rules: entry that sets a variable replaces it where the entry
@@ -145,8 +148,8 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 		}
 		for _, line := range lines {
 			if pushLine == nil && releasePushRe.MatchString(line.Value) {
-				if !gl045NotRelease(gl045PushTarget(line.Value)) &&
-					!gl045NotRelease(gl045PushTarget(expandVars(line.Value, vars, "", 0))) {
+				if !gl045NotRelease(gl045PushTarget(line.Value), tagOnly) &&
+					!gl045NotRelease(gl045PushTarget(expandVars(line.Value, vars, "", 0)), tagOnly) {
 					pushLine = line
 				}
 			}
@@ -180,8 +183,56 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 
 // gl045NotRelease reports a push target that is a per-MR preview, a moving
 // branch tag or the own registry's :latest.
-func gl045NotRelease(target string) bool {
-	return ephemeralTagRe.MatchString(target) || internalRegistryLatestRe.MatchString(target)
+func gl045NotRelease(target string, tagOnly bool) bool {
+	if internalRegistryLatestRe.MatchString(target) {
+		return true
+	}
+	if tagOnly {
+		return mrTagRe.MatchString(target)
+	}
+	return ephemeralTagRe.MatchString(target)
+}
+
+// mrTagRe is the per-merge-request part of ephemeralTagRe.
+var mrTagRe = mustCompilePrefiltered(`(?i)mr-\$?\{?CI_MERGE_REQUEST|[:=]\s*mr-|\bCI_MERGE_REQUEST_IID\b|\bCI_MERGE_REQUEST_REF_PATH\b`)
+
+// tagRuleRe matches a rules: if: that is true only in a tag pipeline:
+// $CI_COMMIT_TAG, a != null or =~ test of it, also as an operand of &&.
+var tagRuleRe = mustCompilePrefiltered(`^(?:[^|]*&&\s*)?\$\{?CI_COMMIT_TAG\}?(?:\s*(?:!=\s*null|=~\s*/[^/]*/[a-z]*))?(?:\s*&&[^|]*)?$`)
+
+// gl045TagOnly reports a job that runs only in tag pipelines: every rules:
+// entry that can run it tests $CI_COMMIT_TAG, or only: lists nothing but tags.
+func gl045TagOnly(rules, only *yaml.Node) bool {
+	if rules != nil && rules.Kind == yaml.SequenceNode {
+		runnable := 0
+		for _, entry := range rules.Content {
+			if w := parser.FindKey(entry, "when"); w != nil && w.Value == "never" {
+				continue
+			}
+			cond := parser.FindKey(entry, "if")
+			if cond == nil || !tagRuleRe.MatchString(strings.TrimSpace(cond.Value)) {
+				return false
+			}
+			runnable++
+		}
+		return runnable > 0
+	}
+	if only == nil {
+		return false
+	}
+	refs := only
+	if only.Kind == yaml.MappingNode {
+		refs = parser.FindKey(only, "refs")
+	}
+	if refs == nil || refs.Kind != yaml.SequenceNode || len(refs.Content) == 0 {
+		return false
+	}
+	for _, r := range refs.Content {
+		if r.Value != "tags" {
+			return false
+		}
+	}
+	return true
 }
 
 // rulesVariableNames returns the names that the entries of a rules: list set
