@@ -6,7 +6,7 @@ This is where glsec is heading over the next 12 months (until October 2027). It 
 
 **Rules**
 
-- Keep the rule set current with GitLab: new keywords and features as GitLab releases them, and new rules where real pipelines show a pattern that leads to a vulnerability. New rules are checked against over 1,000 real pipelines for false positives before a release.
+- Keep the rule set current with GitLab: new keywords and features as GitLab releases them, and new rules where real pipelines show a pattern that leads to a vulnerability. New rules are checked against over 10,000 real pipelines for false positives before a release.
 - Pinning checks for `run:` function and step references once GitLab Functions leaves the experiment stage (#470).
 
 **Analysis**

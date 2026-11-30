@@ -22,16 +22,22 @@
 $ glsec .gitlab-ci.yml
 
 error[GL001]: image "node:latest" uses mutable tag "latest" — pin to a specific version or digest
-  --> .gitlab-ci.yml:7:10 (job: build)
+  --> .gitlab-ci.yml:8:10 (job: build)
   |
-7 |   image: node:latest
+8 |   image: node:latest
   |          ^
 
-warn[GL002]: unquoted user-controlled variable $CI_COMMIT_REF_NAME in script — value is set by commit authors and may contain shell metacharacters
+warn[GL002]: unquoted user-controlled variable $CI_COMMIT_MESSAGE in script — value is written by whoever creates the commit, tag or release; the shell splits it into words and expands globs, so it can add arguments
   --> .gitlab-ci.yml:14:7 (job: build)
    |
-14 |     - echo $CI_COMMIT_REF_NAME
+14 |     - echo $CI_COMMIT_MESSAGE
    |       ^
+
+info[GL053]: no top-level workflow:rules — pipelines run for every push, tag, trigger, API call and merge request event, also a fork's merge request that a member runs in this project; gate on $CI_PIPELINE_SOURCE or branch to block untrusted pipeline execution
+  --> .gitlab-ci.yml:1:1
+  |
+1 | stages:
+  | ^
 ```
 
 Use `--format table` for a compact one-line-per-finding view when there are many findings.

@@ -14,7 +14,8 @@ glsec runs `shellcheck` from `PATH`. To use another binary, pass `--shellcheck-p
 ShellCheck findings are reported alongside GL findings and use `SC` rule IDs:
 
 ```text
-WARN   .gitlab-ci.yml:12  SC2086  [build]  Double quote to prevent globbing and word splitting.
+info[SC2086]: Double quote to prevent globbing and word splitting.
+  --> .gitlab-ci.yml:12:7 (job: build)
 ```
 
 If the ShellCheck binary is not found, glsec prints a warning to stderr and continues scanning normally. A ShellCheck that is there but fails (an exit code above 1, or output that isn't its JSON) or takes longer than 30 seconds for one script block stops the scan with exit 2, with the job and ShellCheck's error message: ShellCheck was turned on, so a run without its findings must not pass as clean.
