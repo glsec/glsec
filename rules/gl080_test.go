@@ -336,7 +336,8 @@ func TestGL080_EphemeralPushAndDryRun(t *testing.T) {
 		{"push latest", "docker push $CI_REGISTRY_IMAGE:latest", "", 1},
 		{"push without tag", "docker push $CI_REGISTRY_IMAGE", "", 1},
 		{"push version", "docker push $CI_REGISTRY_IMAGE:1.2.3", "", 1},
-		{"push tag from tag pipeline", "docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_TAG", "", 1},
+		{"push of a tag made from CI_COMMIT_TAG fails off tag pipelines", "docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_TAG", "", 0},
+		{"push of a prefixed version tag", "docker push $CI_REGISTRY_IMAGE:v$CI_COMMIT_TAG", "", 1},
 		{"push all tags", "docker push --all-tags $CI_REGISTRY_IMAGE", "", 1},
 		{"push unresolved variable", "docker push $IMAGE", "", 1},
 		{"push via variable to latest", "docker push $IMAGE", "  variables:\n    IMAGE: $CI_REGISTRY_IMAGE:latest\n", 1},
@@ -1216,7 +1217,9 @@ seed:
 // tag's format that exits on every other ref guards the rest (#1527).
 func TestGL080_Issue1527(t *testing.T) {
 	cred := "  variables:\n    NPM_TOKEN: $NPM_TOKEN\n"
-	push := "    - docker login -u u -p \"$REG_PASSWORD\" registry.example.com\n    - docker push registry.example.com/x:$CI_COMMIT_TAG\n"
+	// A fixed prefix keeps the tag valid on a branch, where CI_COMMIT_TAG is
+	// empty, so the push counts until a guard stops it (#1558).
+	push := "    - docker login -u u -p \"$REG_PASSWORD\" registry.example.com\n    - docker push registry.example.com/x:v$CI_COMMIT_TAG\n"
 	for _, tc := range []struct {
 		name, yaml string
 		want       int
@@ -1630,7 +1633,7 @@ func TestPerRunImageParameterExpansion(t *testing.T) {
 		"reg/x:latest":                                    false,
 		"reg/x:${CI_COMMIT_SHORT_SHA%%-*}":                true,
 		"reg/x:${CI_COMMIT_BRANCH:-latest}":               false,
-		"reg/x:${CI_COMMIT_BRANCH:-$CI_COMMIT_TAG}-amd64": false,
+		"reg/x:${CI_COMMIT_BRANCH:-$CI_COMMIT_TAG}-amd64": true,
 		"reg/x:${CI_COMMIT_BRANCH:-$CI_COMMIT_SHA}":       true,
 		"reg/x:${CI_COMMIT_BRANCH-${CI_COMMIT_SHA}}":      true,
 		"reg/x:${CI_COMMIT_BRANCH:+stable}":               false,
@@ -1646,5 +1649,78 @@ func TestPerRunImageParameterExpansion(t *testing.T) {
 	y := "b:\n  script:\n    - skopeo login -u u -p \"$P\" reg.example.com\n    - export IMAGE_NAME=${CI_COMMIT_REF_NAME////__}\n    - skopeo copy docker://reg.example.com/a:c \"docker://reg.example.com/a:${IMAGE_NAME}\"\n"
 	if f := findings080(t, y); len(f) != 0 {
 		t.Errorf("per-branch tag through a parameter expansion: want no finding, got %+v", f)
+	}
+}
+
+func TestGL080_Issue1558(t *testing.T) {
+	// A tag that starts with $CI_COMMIT_TAG is empty outside a tag pipeline,
+	// so the push fails there; a fixed prefix leaves a valid tag.
+	for in, want := range map[string]bool{
+		"reg/x:$CI_COMMIT_TAG":                      true,
+		"reg/x:${CI_COMMIT_TAG}":                    true,
+		"\"reg/x:${CI_COMMIT_TAG}-amd64\"":          true,
+		"reg/x:${CI_COMMIT_TAG#v}":                  true,
+		"reg/x:${CI_COMMIT_TAG:-latest}":            false,
+		"reg/x:${CI_COMMIT_TAG:-$CI_COMMIT_SHA}":    true,
+		"reg/x:v$CI_COMMIT_TAG":                     false,
+		"reg/x:$CI_COMMIT_TAGGED":                   false,
+		"reg:5000/x:$CI_COMMIT_TAG":                 true,
+		"reg/$CI_COMMIT_TAG/x:latest":               false,
+		"reg/x:${CI_COMMIT_BRANCH:-latest}":         false,
+		"reg/x:${CI_COMMIT_BRANCH:-$CI_COMMIT_TAG}": true,
+	} {
+		if got := perRunImage(in); got != want {
+			t.Errorf("perRunImage(%q) = %v, want %v", in, got, want)
+		}
+	}
+	for _, tc := range []struct {
+		name, yaml string
+		want       int
+	}{
+		{"tag-led push under a changes: fallback", "a:\n  script: [docker push reg.example.com/app:$CI_COMMIT_TAG]\n  rules:\n    - if: $CI_COMMIT_TAG\n    - changes: [x/*]\n", 0},
+		{"tag-led push without rules", "a:\n  script: [docker push reg.example.com/app:$CI_COMMIT_TAG]\n", 0},
+		{"prefixed tag still counts", "a:\n  script: [docker push reg.example.com/app:v$CI_COMMIT_TAG]\n", 1},
+		{"branch or tag default", "b:\n  script:\n    - docker buildx build --push -t \"reg.example.com/app:${CI_COMMIT_BRANCH:-$CI_COMMIT_TAG}-amd64\" .\n", 0},
+		{"tag through a variable", "b:\n  variables:\n    IMG: reg.example.com/app:$CI_COMMIT_TAG\n  script: [docker push $IMG]\n", 0},
+		{"make target named after a deploy tool", "t:\n  script: [make argocd-check]\n", 0},
+		{"argocd still a deploy", "t:\n  script: [argocd app sync app]\n", 1},
+		{"argocd binary with a platform suffix", "t:\n  script: [./argocd-linux-amd64 app sync app]\n", 1},
+		{"argocd deploy script", "t:\n  script: [sh \"$DIR/argocd-deploy.sh\"]\n", 1},
+		{"make target that tests a deploy tool", "t:\n  script: [make kustomize-lint]\n", 0},
+		{"make deploy target still counts", "t:\n  script: [make argocd-sync]\n", 1},
+		{"kustomize piped into kubectl", "t:\n  script: [kustomize build overlays/prod | kubectl apply -f -]\n", 1},
+		{"vercel still a deploy", "t:\n  script: [vercel --prod]\n", 1},
+		{"vercel-config is no deploy", "t:\n  script: [node vercel-config.js]\n", 0},
+		{"fastlane run of a setup action", "t:\n  before_script: [fastlane run setup_ci]\n  script: [dotnet test]\n", 0},
+		{"fastlane run of a store action", "t:\n  script: [fastlane run upload_to_testflight]\n", 1},
+		{"fastlane run deliver", "t:\n  script: [bundle exec fastlane run deliver]\n", 1},
+		{"fastlane lane still a deploy", "t:\n  script: [fastlane ios release]\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if f := findings080(t, tc.yaml); len(f) != tc.want {
+				t.Errorf("got %d findings, want %d: %+v", len(f), tc.want, f)
+			}
+		})
+	}
+}
+
+func TestGL080_Issue1558ElifChain(t *testing.T) {
+	head := "img:\n  script:\n    - |\n      "
+	push := "\n      docker buildx build -t reg.example.com/img:${tag} --push .\n"
+	for _, tc := range []struct {
+		name, chain string
+		want        int
+	}{
+		{"protected branch, tag, then per-branch", `if [[ "$CI_COMMIT_BRANCH" == "$CI_DEFAULT_BRANCH" ]]; then tag=latest; elif [[ -n "$CI_COMMIT_TAG" ]]; then tag=$CI_COMMIT_TAG; else tag=$CI_COMMIT_REF_SLUG; fi`, 0},
+		{"fixed tag in an unreadable elif", `if [[ "$CI_COMMIT_BRANCH" == "$CI_DEFAULT_BRANCH" ]]; then tag=latest; elif [[ "$X" == y ]]; then tag=stable; else tag=$CI_COMMIT_REF_SLUG; fi`, 1},
+		{"fixed tag in the else", `if [[ "$CI_COMMIT_BRANCH" == "$CI_DEFAULT_BRANCH" ]]; then tag=latest; elif [[ -n "$CI_COMMIT_TAG" ]]; then tag=$CI_COMMIT_TAG; else tag=edge; fi`, 1},
+		{"two elifs", `if [ "$CI_COMMIT_BRANCH" = main ]; then tag=latest; elif [ "$CI_COMMIT_BRANCH" = develop ]; then tag=dev; elif [ -n "$CI_COMMIT_TAG" ]; then tag=$CI_COMMIT_TAG; else tag=$CI_COMMIT_SHORT_SHA; fi`, 0},
+		{"nested if is not read", `if [ "$CI_COMMIT_BRANCH" = main ]; then if [ -n "$X" ]; then tag=latest; fi; elif [ -n "$CI_COMMIT_TAG" ]; then tag=$CI_COMMIT_TAG; else tag=$CI_COMMIT_SHORT_SHA; fi`, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if f := findings080(t, head+tc.chain+push); len(f) != tc.want {
+				t.Errorf("got %d findings, want %d: %+v", len(f), tc.want, f)
+			}
+		})
 	}
 }

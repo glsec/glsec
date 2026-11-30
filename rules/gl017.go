@@ -32,7 +32,7 @@ var deployCmdRe = mustCompilePrefiltered(
 		`|helm\s+(?:push|cm-push|upgrade|install)\b` +
 		`|twine\s+upload\b|cargo\s+publish\b|(?:npm|yarn|pnpm)\s+publish\b|gem\s+push\b|dotnet\s+nuget\s+push\b|(?:uv|flit|poetry|maturin)\s+(?:publish|upload)\b` +
 		`|kubectl\s+(?:apply|rollout|set|create|patch|replace)\b|(?:^|[^0-9a-z_.-])(?:kustomize|argocd)\b|skaffold\s+(?:run|deploy)\b` +
-		`|aws\s+(?:s3|deploy|ecs|lambda|cloudformation|elasticbeanstalk|amplify|cloudfront)\b|gcloud\s+(?:app|run|functions|compute|container|storage)\b|az\s+(?:webapp|functionapp|aks|acr|storage)\b|flyctl?\s+deploy\b|netlify[^|;&]*deploy\b|(?:^|[^0-9a-z_.-])vercel\b|railway\s+up\b` +
+		`|aws\s+(?:s3|deploy|ecs|lambda|cloudformation|elasticbeanstalk|amplify|cloudfront)\b|gcloud\s+(?:app|run|functions|compute|container|storage)\b|az\s+(?:webapp|functionapp|aks|acr|storage)\b|flyctl?\s+deploy\b|netlify[^|;&]*deploy\b|(?:^|[^0-9a-z_.-])vercel(?:[^0-9a-z_.-]|$)|railway\s+up\b` +
 		`|serverless\s+deploy\b|sls\s+deploy\b|terraform\s+apply\b|pulumi\s+up\b|ansible-playbook\b|cap\s+\S+\s+deploy\b|mina\s+deploy\b|(?:^|[^0-9a-z_.-])fastlane\b` +
 		`|(?:^|[^0-9a-z_.-])(?:rsync|scp)(?:\s|$)|rclone\b|git\s+push\b` +
 		// curl --upload-file/-T to a project's GitLab package registry
@@ -100,7 +100,7 @@ func lineDeploys(raw string) bool {
 		// `bundle exec fastlane test` is a fastlane invocation; classify by the
 		// wrapped command, not the wrapper, so the lane logic below can see it.
 		w := stripExecWrapper(commandWords(cmd.text))
-		if helpOnly(w) || psWrite(w) {
+		if helpOnly(w) || psWrite(w) || runnerReportTarget(w) {
 			lower = strings.Replace(lower, strings.ToLower(cmd.text), "", 1)
 			continue
 		}
@@ -269,6 +269,11 @@ func fastlaneNonDeploy(w []string) bool {
 	}
 	if len(pos) == 0 {
 		return false
+	}
+	// fastlane run <action> calls one built-in action by name (#1558): it
+	// ships something only when that action is a store action.
+	if pos[0] == "run" && len(pos) >= 2 {
+		return !fastlaneDeployActions[pos[1]] && !strings.HasPrefix(pos[1], "upload_to_")
 	}
 	for _, p := range pos {
 		if fastlaneDeployActions[p] {
@@ -453,12 +458,44 @@ func runnerTargetDeploys(target string) bool {
 		if strings.HasPrefix(p, "deploy") || strings.HasPrefix(p, "publish") {
 			deploys = true
 		}
-		switch p {
-		case "test", "tests", "check", "verify", "lint", "info", "status", "help", "list", "show", "get", "diff", "plan", "xray", "report", "reports", "results", "coverage":
+		if runnerReportWords[p] {
 			return false
 		}
 	}
 	return deploys
+}
+
+// runnerReportWords are target words that say a task-runner target only
+// reports, tests or inspects.
+var runnerReportWords = map[string]bool{
+	"test": true, "tests": true, "check": true, "verify": true, "lint": true, "info": true,
+	"status": true, "help": true, "list": true, "show": true, "get": true, "diff": true,
+	"plan": true, "xray": true, "report": true, "reports": true, "results": true, "coverage": true,
+}
+
+// runnerReportTarget reports a task-runner command whose target only reports,
+// tests or inspects (make argocd-check, #1558): a deploy tool's name in it is
+// part of the target's name, not a command that runs.
+func runnerReportTarget(w []string) bool {
+	if len(w) < 2 || !deployVerbRunners[strings.ToLower(commandName(w))] {
+		return false
+	}
+	for _, a := range w[1:] {
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		la := strings.ToLower(a)
+		if la == "run" || la == "run-s" || la == "run-p" {
+			continue
+		}
+		for _, p := range strings.FieldsFunc(la, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') }) {
+			if runnerReportWords[p] {
+				return true
+			}
+		}
+		return false
+	}
+	return false
 }
 
 // isDeployStem reports whether a program or script name is a deploy/publish

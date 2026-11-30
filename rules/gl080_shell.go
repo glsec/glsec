@@ -227,8 +227,14 @@ func blankGuardedSteps(text string, flags map[string]bool) string {
 		}
 	}
 	for _, m := range shellIfRe.FindAllStringSubmatchIndex(code, -1) {
-		// An elif or a nested if makes the branches more than glsec reads.
 		if inner := code[m[3]:m[1]]; ifKeywordRe.MatchString(inner) {
+			// A nested if makes the branches more than glsec reads. An elif
+			// chain is read branch by branch: a branch whose test is true
+			// only on a protected or named ref is guarded; the else of a
+			// chain runs when every test failed, so it is left as it is.
+			if !bareIfRe.MatchString(inner) {
+				blankElifChain(code, m[2], m[3], m[4], m[5], flags, blank)
+			}
 			continue
 		}
 		switch refTest(code[m[2]:m[3]], flags) {
@@ -432,6 +438,37 @@ func (in *Inheritance) scriptAssigns(name string) bool {
 
 // ifKeywordRe matches an if or elif keyword.
 var ifKeywordRe = mustCompilePrefiltered(`(?:^|[\s;&|(])(?:el)?if\s`)
+
+// bareIfRe matches an if keyword that opens a nested block, not an elif.
+var bareIfRe = mustCompilePrefiltered(`(?:^|[\s;&|(])if\s`)
+
+// elifRe matches one elif <test>; then of an if chain.
+var elifRe = mustCompilePrefiltered(`(?s)\belif\s+(!?\s*(?:\[\[?|test\b|echo\b)[^;\n]*?)\s*(?:;|\n)\s*then\b`)
+
+// blankElifChain blanks the branches of an if … elif … chain whose test is
+// true only on a protected or named ref (#1558). cond is the if's test and
+// body runs from its then to the chain's else or fi, elif branches included.
+// An elif whose test glsec can't read leaves its branch counted.
+func blankElifChain(code string, condStart, condEnd, bodyStart, bodyEnd int, flags map[string]bool, blank func(start, end int)) {
+	elifs := elifRe.FindAllStringSubmatchIndex(code[bodyStart:bodyEnd], -1)
+	if len(elifs) == 0 {
+		return
+	}
+	end := bodyStart + elifs[0][0]
+	if refTest(code[condStart:condEnd], flags) == 1 {
+		blank(bodyStart, end)
+	}
+	for i, e := range elifs {
+		start := bodyStart + e[1]
+		end := bodyEnd
+		if i+1 < len(elifs) {
+			end = bodyStart + elifs[i+1][0]
+		}
+		if refTest(code[bodyStart+e[2]:bodyStart+e[3]], flags) == 1 {
+			blank(start, end)
+		}
+	}
+}
 
 // withEntryVariables returns job with the variables: of the rules: entry
 // merged over its own, as GitLab does when that entry matches.
