@@ -28,8 +28,8 @@ linters:
     linter_url: https://github.com/glsec/glsec
     linter_repo: https://github.com/glsec/glsec
     linter_rules_url: https://github.com/glsec/glsec/blob/main/docs/rules.md
-    linter_rules_configuration_url: https://github.com/glsec/glsec#exit-codes
-    linter_rules_inline_disable_url: https://github.com/glsec/glsec#suppressions
+    linter_rules_configuration_url: https://github.com/glsec/glsec/blob/main/docs/usage.md#exit-codes
+    linter_rules_inline_disable_url: https://github.com/glsec/glsec/blob/main/docs/usage.md#suppressions
     linter_spdx_license: Apache-2.0
     cli_lint_mode: list_of_files
     supported_cli_lint_modes:
@@ -54,7 +54,7 @@ linters:
     install:
       dockerfile:
         - |-
-          RUN GLSEC_VERSION=1.29.0 && \
+          RUN GLSEC_VERSION=1.30.0 && \
               case "$(uname -m)" in x86_64|amd64) GLSEC_ARCH=amd64 ;; aarch64|arm64) GLSEC_ARCH=arm64 ;; *) echo "glsec: unsupported architecture $(uname -m)" >&2 && exit 1 ;; esac && \
               GLSEC_ASSET="glsec_${GLSEC_VERSION}_linux_${GLSEC_ARCH}.tar.gz" && \
               GLSEC_URL="https://github.com/glsec/glsec/releases/download/v${GLSEC_VERSION}" && \
