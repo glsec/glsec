@@ -305,3 +305,38 @@ func TestGL045_OCIPushTools(t *testing.T) {
 		}
 	}
 }
+
+func TestGL045_InheritedAndIndirectJobs(t *testing.T) {
+	// Classes from the 1.30.0 release sample: a push target held in a
+	// variable, a hidden template run through extends: or a YAML anchor, and
+	// a job that rules: disable.
+	for _, tc := range []struct {
+		name, yaml string
+		want       int
+		job        string
+	}{
+		{"own-registry latest through a variable", "release:\n  stage: release\n  variables:\n    T: \"$CI_REGISTRY_IMAGE/x:latest\"\n  script:\n    - buildah push $T\n", 0, ""},
+		{"own-registry latest through a file variable", "variables:\n  T: $CI_REGISTRY_IMAGE:latest\nrelease:\n  stage: release\n  script:\n    - docker push $T\n", 0, ""},
+		{"branch slug through a variable", "release:\n  stage: release\n  variables:\n    T: \"reg.example.com/app:$CI_COMMIT_REF_SLUG\"\n  script:\n    - docker push $T\n", 0, ""},
+		{"versioned own-registry push through a variable", "release:\n  stage: release\n  variables:\n    T: \"$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG\"\n  script:\n    - docker push $T\n", 1, "release"},
+		{"external latest through a variable", "release:\n  stage: release\n  variables:\n    T: myorg/app:latest\n  script:\n    - docker push $T\n", 1, "release"},
+		{"template reported at its extender", ".push:\n  script:\n    - docker push reg.example.com/app:$CI_COMMIT_TAG\nrelease:\n  extends: .push\n  stage: release\n", 1, "release"},
+		{"template whose extenders don't release", ".push:\n  script:\n    - docker push reg.example.com/app:$CI_COMMIT_TAG\nimages:\n  extends: .push\n  stage: build\n", 0, ""},
+		{"template merged through an anchor", ".push: &push\n  stage: release\n  script:\n    - docker push reg.example.com/app:$CI_COMMIT_TAG\nimages:\n  <<: *push\n  stage: build\n", 0, ""},
+		{"stage inherited from the template", ".rel:\n  stage: release\nimages:\n  extends: .rel\n  script:\n    - docker push reg.example.com/app:$CI_COMMIT_TAG\n", 1, "images"},
+		{"library template stays reported", ".release-image:\n  stage: release\n  script:\n    - docker push reg.example.com/app:$CI_COMMIT_TAG\n", 1, ".release-image"},
+		{"disabled by rules", "release:\n  stage: release\n  script:\n    - docker buildx bake ci --push\n  rules:\n    - when: never\n", 0, ""},
+		{"disabled through the template's rules", ".off:\n  rules:\n    - when: never\nrelease:\n  extends: .off\n  stage: release\n  script:\n    - docker push reg.example.com/app:$CI_COMMIT_TAG\n", 0, ""},
+		{"rules with a runnable entry", "release:\n  stage: release\n  script:\n    - docker push reg.example.com/app:$CI_COMMIT_TAG\n  rules:\n    - if: $CI_COMMIT_TAG\n    - when: never\n", 1, "release"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := findings045(t, tc.yaml)
+			if len(f) != tc.want {
+				t.Fatalf("got %d findings, want %d: %+v", len(f), tc.want, f)
+			}
+			if tc.want == 1 && f[0].Job != tc.job {
+				t.Errorf("job = %q, want %q", f[0].Job, tc.job)
+			}
+		})
+	}
+}

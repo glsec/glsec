@@ -101,13 +101,28 @@ var releaseSigningRe = mustCompilePrefiltered(
 
 func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 	var findings []finding.Finding
+	in := NewInheritance(doc)
+	used := gl045UsedTemplates(in, doc)
+	fileVars := literalVariables(parser.FindKey(in.mapping, "variables"))
 
-	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
+	parser.EachJob(doc, func(name *yaml.Node, own *yaml.Node) {
+		// A hidden template never runs itself. When a job in this file
+		// extends it or merges it in through a YAML anchor, that job is
+		// judged with what it inherits; a template nobody here uses is a
+		// library template and is judged as written.
+		if strings.HasPrefix(name.Value, ".") && used[name.Value] {
+			return
+		}
+		job := in.Effective(own)
 		if !IsDeployLikeJob(name.Value, job) {
 			return
 		}
 		// A per-MR preview deployment is ephemeral, not a consumer release.
 		if mrScopedEnv(parser.FindKey(job, "environment")) {
+			return
+		}
+		// A job disabled by rules: (every entry when: never) never runs.
+		if rules := in.Key(own, "rules"); rules != nil && rules.Kind == yaml.SequenceNode && onlyNever(rules) {
 			return
 		}
 
@@ -120,10 +135,22 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 		hasSigning := false
 		deploys := false
 
+		// The push target is read with the job's variables: expanded, as
+		// GitLab does, so an own-registry :latest or a per-branch tag held
+		// in a variable is recognised like the literal one.
+		vars := map[string]string{}
+		for k, v := range fileVars {
+			vars[k] = v
+		}
+		for k, v := range literalVariables(parser.FindKey(job, "variables")) {
+			vars[k] = v
+		}
 		for _, line := range lines {
-			if pushLine == nil && releasePushRe.MatchString(line.Value) &&
-				!ephemeralTagRe.MatchString(line.Value) && !internalRegistryLatestRe.MatchString(line.Value) {
-				pushLine = line
+			if pushLine == nil && releasePushRe.MatchString(line.Value) {
+				target := expandVars(line.Value, vars, "", 0)
+				if !ephemeralTagRe.MatchString(target) && !internalRegistryLatestRe.MatchString(target) {
+					pushLine = line
+				}
 			}
 			if releaseSigningRe.MatchString(line.Value) {
 				hasSigning = true
@@ -151,4 +178,37 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 	})
 
 	return findings
+}
+
+// gl045UsedTemplates returns the hidden templates that a job of this file
+// runs: through extends:, directly or through other templates, or merged in
+// through a YAML anchor, which leaves the template's script nodes in the job.
+func gl045UsedTemplates(in *Inheritance, doc *yaml.Node) map[string]bool {
+	used := map[string]bool{}
+	scripts := map[*yaml.Node]bool{}
+	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
+		if strings.HasPrefix(name.Value, ".") {
+			return
+		}
+		for _, base := range in.extendsAncestors(job) {
+			used[base] = true
+		}
+		for _, key := range []string{"before_script", "script", "after_script"} {
+			if n := parser.FindKey(job, key); n != nil {
+				scripts[n] = true
+			}
+		}
+	})
+	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
+		if !strings.HasPrefix(name.Value, ".") || used[name.Value] {
+			return
+		}
+		for _, key := range []string{"before_script", "script", "after_script"} {
+			if n := parser.FindKey(job, key); n != nil && scripts[n] {
+				used[name.Value] = true
+				return
+			}
+		}
+	})
+	return used
 }
