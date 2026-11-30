@@ -101,6 +101,8 @@ var releaseSigningRe = mustCompilePrefiltered(
 
 func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 	var findings []finding.Finding
+	in := NewInheritance(doc)
+	fileVars := literalVariables(parser.FindKey(in.mapping, "variables"))
 
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
 		if !IsDeployLikeJob(name.Value, job) {
@@ -108,6 +110,11 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 		}
 		// A per-MR preview deployment is ephemeral, not a consumer release.
 		if mrScopedEnv(parser.FindKey(job, "environment")) {
+			return
+		}
+		// A job disabled by rules: (every entry when: never, also through
+		// extends:) never runs.
+		if rules := in.Key(job, "rules"); rules != nil && rules.Kind == yaml.SequenceNode && onlyNever(rules) {
 			return
 		}
 
@@ -120,10 +127,31 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 		hasSigning := false
 		deploys := false
 
+		// The push target is read with the job's variables: expanded, as
+		// GitLab does, so an own-registry :latest or a per-branch tag held
+		// in a variable is recognised like the literal one.
+		// In a job that runs only in tag pipelines the ref name and slug are
+		// the tag, so a push of :$CI_COMMIT_REF_NAME is a versioned release.
+		tagOnly := gl045TagOnly(in.Key(job, "rules"), in.Key(job, "only"))
+		vars := map[string]string{}
+		for k, v := range fileVars {
+			vars[k] = v
+		}
+		for k, v := range literalVariables(parser.FindKey(in.Effective(job), "variables")) {
+			vars[k] = v
+		}
+		// A rules: entry that sets a variable replaces it where the entry
+		// matches (a tag-only entry pushing :$CI_COMMIT_TAG), so its other
+		// values tell nothing about that run.
+		for _, name := range rulesVariableNames(in.Key(job, "rules")) {
+			delete(vars, name)
+		}
 		for _, line := range lines {
-			if pushLine == nil && releasePushRe.MatchString(line.Value) &&
-				!ephemeralTagRe.MatchString(line.Value) && !internalRegistryLatestRe.MatchString(line.Value) {
-				pushLine = line
+			if pushLine == nil && releasePushRe.MatchString(line.Value) {
+				if !gl045NotRelease(gl045PushTarget(line.Value), tagOnly) &&
+					!gl045NotRelease(gl045PushTarget(expandVars(line.Value, vars, "", 0)), tagOnly) {
+					pushLine = line
+				}
 			}
 			if releaseSigningRe.MatchString(line.Value) {
 				hasSigning = true
@@ -151,4 +179,97 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 	})
 
 	return findings
+}
+
+// gl045NotRelease reports a push target that is a per-MR preview, a moving
+// branch tag or the own registry's :latest.
+func gl045NotRelease(target string, tagOnly bool) bool {
+	if internalRegistryLatestRe.MatchString(target) {
+		return true
+	}
+	if tagOnly {
+		return mrTagRe.MatchString(target)
+	}
+	return ephemeralTagRe.MatchString(target)
+}
+
+// mrTagRe is the per-merge-request part of ephemeralTagRe.
+var mrTagRe = mustCompilePrefiltered(`(?i)mr-\$?\{?CI_MERGE_REQUEST|[:=]\s*mr-|\bCI_MERGE_REQUEST_IID\b|\bCI_MERGE_REQUEST_REF_PATH\b`)
+
+// tagRuleRe matches a rules: if: that is true only in a tag pipeline:
+// $CI_COMMIT_TAG, a != null or =~ test of it, also as an operand of &&.
+var tagRuleRe = mustCompilePrefiltered(`^(?:[^|]*&&\s*)?\$\{?CI_COMMIT_TAG\}?(?:\s*(?:!=\s*null|=~\s*/[^/]*/[a-z]*))?(?:\s*&&[^|]*)?$`)
+
+// gl045TagOnly reports a job that runs only in tag pipelines: every rules:
+// entry that can run it tests $CI_COMMIT_TAG, or only: lists nothing but tags.
+func gl045TagOnly(rules, only *yaml.Node) bool {
+	if rules != nil && rules.Kind == yaml.SequenceNode {
+		runnable := 0
+		for _, entry := range rules.Content {
+			if w := parser.FindKey(entry, "when"); w != nil && w.Value == "never" {
+				continue
+			}
+			cond := parser.FindKey(entry, "if")
+			if cond == nil || !tagRuleRe.MatchString(strings.TrimSpace(cond.Value)) {
+				return false
+			}
+			runnable++
+		}
+		return runnable > 0
+	}
+	if only == nil {
+		return false
+	}
+	refs := only
+	if only.Kind == yaml.MappingNode {
+		refs = parser.FindKey(only, "refs")
+	}
+	if refs == nil || refs.Kind != yaml.SequenceNode || len(refs.Content) == 0 {
+		return false
+	}
+	for _, r := range refs.Content {
+		if r.Value != "tags" {
+			return false
+		}
+	}
+	return true
+}
+
+// rulesVariableNames returns the names that the entries of a rules: list set
+// in their variables:.
+func rulesVariableNames(rules *yaml.Node) []string {
+	if rules == nil || rules.Kind != yaml.SequenceNode {
+		return nil
+	}
+	var names []string
+	for _, entry := range rules.Content {
+		vars := parser.FindKey(entry, "variables")
+		if vars == nil || vars.Kind != yaml.MappingNode {
+			continue
+		}
+		for i := 0; i+1 < len(vars.Content); i += 2 {
+			names = append(names, vars.Content[i].Value)
+		}
+	}
+	return names
+}
+
+// skopeoDestRe matches a docker:// operand of a skopeo command.
+var skopeoDestRe = mustCompilePrefiltered(`docker://[^\s|;&"']+`)
+
+// gl045PushTarget returns the part of a push line that names where it pushes.
+// skopeo copy reads from its first docker:// operand and writes to its last,
+// so only the last counts: a copy of a per-branch build to an external
+// :latest is a release, whatever the source's tag (#1558 sample). Other push
+// lines are taken whole.
+func gl045PushTarget(line string) string {
+	if !strings.Contains(line, "skopeo") {
+		return line
+	}
+	ops := skopeoDestRe.FindAllStringIndex(line, -1)
+	if len(ops) == 0 {
+		return line
+	}
+	last := ops[len(ops)-1]
+	return line[last[0]:last[1]]
 }

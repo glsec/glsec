@@ -305,3 +305,41 @@ func TestGL045_OCIPushTools(t *testing.T) {
 		}
 	}
 }
+
+func TestGL045_IndirectTargetsAndDisabledJobs(t *testing.T) {
+	// Classes from the 1.30.0 release sample: a push target held in a
+	// variable and a job that rules: disable.
+	for _, tc := range []struct {
+		name, yaml string
+		want       int
+		job        string
+	}{
+		{"own-registry latest through a variable", "release:\n  stage: release\n  variables:\n    T: \"$CI_REGISTRY_IMAGE/x:latest\"\n  script:\n    - buildah push $T\n", 0, ""},
+		{"own-registry latest through a file variable", "variables:\n  T: $CI_REGISTRY_IMAGE:latest\nrelease:\n  stage: release\n  script:\n    - docker push $T\n", 0, ""},
+		{"branch slug through a variable", "release:\n  stage: release\n  variables:\n    T: \"reg.example.com/app:$CI_COMMIT_REF_SLUG\"\n  script:\n    - docker push $T\n", 0, ""},
+		{"versioned own-registry push through a variable", "release:\n  stage: release\n  variables:\n    T: \"$CI_REGISTRY_IMAGE:$CI_COMMIT_TAG\"\n  script:\n    - docker push $T\n", 1, "release"},
+		{"external latest through a variable", "release:\n  stage: release\n  variables:\n    T: myorg/app:latest\n  script:\n    - docker push $T\n", 1, "release"},
+		{"own registry overridden in variables:", "variables:\n  CI_REGISTRY_IMAGE: registry.gitlab.com/g/p\nrelease:\n  stage: release\n  script:\n    - docker push $CI_REGISTRY_IMAGE:latest\n", 0, ""},
+		{"rules: variables set the tag-only target", "variables:\n  IMG: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG\nrelease:\n  stage: publish\n  rules:\n    - if: $CI_COMMIT_TAG\n      variables:\n        IMG: $CI_REGISTRY_IMAGE:$CI_COMMIT_TAG\n  script:\n    - docker push \"$IMG\"\n", 1, "release"},
+		{"tag-only job pushing the ref name", "release:\n  stage: publish\n  variables:\n    REF: app:${CI_COMMIT_REF_NAME}\n  script:\n    - docker push docker.io/org/${REF}\n  rules:\n    - if: '$CI_COMMIT_TAG'\n", 1, "release"},
+		{"only: tags job pushing the ref slug", "release:\n  stage: publish\n  only: [tags]\n  script:\n    - docker push org/app:$CI_COMMIT_REF_SLUG\n", 1, "release"},
+		{"branch job pushing the ref slug", "release:\n  stage: publish\n  rules:\n    - if: $CI_COMMIT_BRANCH\n  script:\n    - docker push org/app:$CI_COMMIT_REF_SLUG\n", 0, ""},
+		{"tag-only job pushing an MR preview", "release:\n  stage: publish\n  rules:\n    - if: $CI_COMMIT_TAG\n  script:\n    - docker push org/app:mr-$CI_MERGE_REQUEST_IID\n", 0, ""},
+		{"versioned target inherited through extends", "variables:\n  IMG: $CI_REGISTRY_IMAGE:latest\n.v:\n  variables:\n    IMG: $CI_REGISTRY_IMAGE/x:$VERSION\nrelease:\n  extends: .v\n  stage: release\n  script:\n    - docker push $IMG\n", 1, "release"},
+		{"disabled by rules", "release:\n  stage: release\n  script:\n    - docker buildx bake ci --push\n  rules:\n    - when: never\n", 0, ""},
+		{"disabled through the template's rules", ".off:\n  rules:\n    - when: never\nrelease:\n  extends: .off\n  stage: release\n  script:\n    - docker push reg.example.com/app:$CI_COMMIT_TAG\n", 0, ""},
+		{"skopeo copy of a branch build to an external latest", "release:\n  stage: release\n  variables:\n    SRC: $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG\n    DST: ext.example.com/app:latest\n  script:\n    - skopeo copy --all docker://$SRC docker://$DST\n", 1, "release"},
+		{"skopeo copy to a branch tag", "release:\n  stage: release\n  script:\n    - skopeo copy docker://reg.example.com/a:1 docker://reg.example.com/a:$CI_COMMIT_REF_SLUG\n", 0, ""},
+		{"rules with a runnable entry", "release:\n  stage: release\n  script:\n    - docker push reg.example.com/app:$CI_COMMIT_TAG\n  rules:\n    - if: $CI_COMMIT_TAG\n    - when: never\n", 1, "release"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := findings045(t, tc.yaml)
+			if len(f) != tc.want {
+				t.Fatalf("got %d findings, want %d: %+v", len(f), tc.want, f)
+			}
+			if tc.want == 1 && f[0].Job != tc.job {
+				t.Errorf("job = %q, want %q", f[0].Job, tc.job)
+			}
+		})
+	}
+}
