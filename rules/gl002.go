@@ -120,6 +120,9 @@ func checkScriptLine(node *yaml.Node, file string) []finding.Finding {
 		if seen[varName] {
 			continue
 		}
+		if !startsShellRef(masked, dollarPos) {
+			continue
+		}
 		if notWordSplit(masked, dollarPos, loc[3]) {
 			continue
 		}
@@ -212,8 +215,11 @@ func checkEvaluatedArgs(node *yaml.Node, file, masked string, seen map[string]bo
 			continue
 		}
 		for _, loc := range userVarRe.FindAllStringSubmatchIndex(arg, -1) {
-			// \$VAR inside double quotes is a literal dollar sign.
-			if loc[0] > 0 && arg[loc[0]-1] == '\\' {
+			// \$VAR is a literal dollar sign, and $$VAR is the PID
+			// followed by literal text. For a double-quoted argument the
+			// outer shell expands it first and for a single-quoted one
+			// only the inner shell does; both read the run of $ the same way.
+			if !startsShellRef(arg, loc[0]) {
 				continue
 			}
 			varName := arg[loc[2]:loc[3]]
@@ -236,6 +242,31 @@ func checkEvaluatedArgs(node *yaml.Node, file, masked string, seen map[string]bo
 		}
 	}
 	return findings
+}
+
+// startsShellRef reports whether the $ at s[dollar] starts a variable
+// reference when a POSIX shell reads s. GitLab does not expand script
+// lines; the shell does, and there $$ is the process ID (#1566). In a run of
+// unescaped $ signs ending at dollar, an even count is PIDs followed by
+// literal text and an odd count means the last $ starts the reference. A
+// backslash-escaped \$ is a literal dollar sign and doesn't count; an
+// escaped backslash before it (\\$) doesn't escape it.
+func startsShellRef(s string, dollar int) bool {
+	run := 0
+	i := dollar
+	for i >= 0 && s[i] == '$' {
+		run++
+		i--
+	}
+	backslashes := 0
+	for i >= 0 && s[i] == '\\' {
+		backslashes++
+		i--
+	}
+	if backslashes%2 == 1 {
+		run--
+	}
+	return run%2 == 1
 }
 
 // declarationWords take assignments as arguments and, like a plain
