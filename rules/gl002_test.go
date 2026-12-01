@@ -665,3 +665,31 @@ func TestGL002_HeredocBodies(t *testing.T) {
 		}
 	}
 }
+
+// In a script line the shell reads $$ as its process ID, so $$CI_… is the PID
+// followed by literal text and the value never reaches the command (#1566).
+func TestGL002_DoubleDollarIsThePID(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		want int
+	}{
+		{`echo $$CI_MERGE_REQUEST_TITLE`, 0},
+		{`eval "echo $$CI_MERGE_REQUEST_TITLE"`, 0},
+		{`sh -c "echo $$CI_COMMIT_BRANCH"`, 0},
+		{`eval 'echo $$CI_COMMIT_REF_NAME'`, 0},
+		{`echo $${CI_COMMIT_MESSAGE}`, 0},
+		// The outer shell leaves $ plus the value, so eval runs the value.
+		{`eval "echo \$$CI_MERGE_REQUEST_TITLE"`, 1},
+		// PID followed by the expanded value.
+		{`eval "echo $$$CI_MERGE_REQUEST_TITLE"`, 1},
+		{`echo $$$CI_MERGE_REQUEST_TITLE`, 1},
+		// An escaped backslash does not escape the $ after it.
+		{`eval "echo \\$CI_MERGE_REQUEST_TITLE"`, 1},
+		{`echo $CI_MERGE_REQUEST_TITLE`, 1},
+	} {
+		f := findings002(t, "build:\n  script:\n    - '"+strings.ReplaceAll(tc.line, "'", "''")+"'\n")
+		if len(f) != tc.want {
+			t.Errorf("%s: got %v, want %d findings", tc.line, f, tc.want)
+		}
+	}
+}
