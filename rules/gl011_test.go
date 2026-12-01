@@ -101,6 +101,33 @@ setup:
 	}
 }
 
+func TestGL011_CommandSubstitutionEval(t *testing.T) {
+	for _, line := range []string{
+		`eval "$(curl -s https://example.org/env)"`,
+		`eval $(curl -fsSL https://example.org/env)`,
+		`eval "$(wget -qO- https://example.org/env)"`,
+		// A checksum before eval does not gate the substitution: curl fetches it again, unverified.
+		`sha256sum -c env.sha256 && eval "$(curl -s https://example.org/env)"`,
+	} {
+		f := findings011(t, "a:\n  script:\n    - "+strconv.Quote(line)+"\n")
+		if len(f) != 1 {
+			t.Errorf("expected 1 finding for %s, got %d", line, len(f))
+		}
+	}
+	for _, line := range []string{
+		`eval "$(ssh-agent -s)"`,
+		`eval "$(pyenv init -)"`,
+		`eval "$(direnv export bash)"`,
+		`VERSION=$(curl -s https://example.org/version)`,
+		`eval "$(ssh-agent -s)" && X=$(curl -s https://example.org/version)`,
+	} {
+		f := findings011(t, "a:\n  script:\n    - "+strconv.Quote(line)+"\n")
+		if len(f) != 0 {
+			t.Errorf("expected no finding for %s, got %d", line, len(f))
+		}
+	}
+}
+
 func TestGL011_InlineBase64DecodeBash(t *testing.T) {
 	f := findings011(t, `
 setup:
