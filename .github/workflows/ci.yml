@@ -387,7 +387,7 @@ jobs:
             - ".github/**/*.md"
           YAML
       - name: Scan agent instructions, settings, the plugin package and docs
-        uses: cfgaudit/cfgaudit@bc33e81653518be8f51759128268067d57f69087 # v1.22.0
+        uses: cfgaudit/cfgaudit@0e7ce89d270fcc6a71cf599fb45efbc1aa4f346a # v1.23.0
         with:
           plugins: .
           config: ${{ runner.temp }}/cfgaudit.yml
