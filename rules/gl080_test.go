@@ -1501,11 +1501,13 @@ func TestGL080_Issue1552(t *testing.T) {
 		}
 	}
 	for src, want := range map[string]bool{
-		"include: https://example.com/ci.yml\n": true,
-		"include:\n  - local: a.yml\n":          false,
-		"include:\n  - template: Jobs/x.yml\n":  true,
-		"include: a.yml\n":                      false,
-		"x: 1\n":                                false,
+		"include: https://example.com/ci.yml\n":                                         true,
+		"include:\n  - local: a.yml\n":                                                  false,
+		"include:\n  - template: Jobs/x.yml\n":                                          true,
+		"include:\n  - template: Jobs/Deploy.gitlab-ci.yml\n":                           false,
+		"include:\n  - template: Jobs/Deploy.gitlab-ci.yml\n  - template: Jobs/x.yml\n": true,
+		"include: a.yml\n": false,
+		"x: 1\n":           false,
 	} {
 		var n yaml.Node
 		if err := yaml.Unmarshal([]byte(src), &n); err != nil {

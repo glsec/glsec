@@ -53,3 +53,20 @@ func TestTemplateIncludes(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestIsBuiltinTemplateInclude(t *testing.T) {
+	for src, want := range map[string]bool{
+		"template: Jobs/Deploy.gitlab-ci.yml\n":     true,
+		"template: Example/Unknown.gitlab-ci.yml\n": false,
+		"template: [Jobs/Deploy.gitlab-ci.yml]\n":   false,
+		"local: Jobs/Deploy.gitlab-ci.yml\n":        false,
+	} {
+		doc, err := Parse([]byte(src), "x.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := IsBuiltinTemplateInclude(doc.MappingNode()); got != want {
+			t.Errorf("IsBuiltinTemplateInclude(%q) = %v, want %v", src, got, want)
+		}
+	}
+}

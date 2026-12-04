@@ -102,7 +102,7 @@ jobs:
           {
             echo "GitLab changed CI/CD templates that glsec carries a copy of in \`internal/parser/templates\` (#1580):"
             echo
-            sed -e 's/^/- /' <<< "$diff"
+            while IFS= read -r line; do echo "- $line"; done <<< "$diff"
             echo
             echo "Review GitLab's change for what the rules read (hidden jobs, \`rules:\`, \`id_tokens:\`, scripts), then refresh the copies and \`TemplateSource\` and close this issue with the commit:"
             echo

@@ -58,3 +58,16 @@ func TestIncludeTemplate_OverriddenJobKeepsTemplateRules(t *testing.T) {
 		t.Errorf("GL080 reported although the template's deploy job runs on tags only: %v", got)
 	}
 }
+
+// A template included twice, from the root and from a local include, joins
+// the pipeline once and still reaches the job.
+func TestIncludeTemplate_IncludedTwice(t *testing.T) {
+	const tpl = "include:\n  - template: Artifact-Central/Login.gitlab-ci.yml\n"
+	got, _ := scanIncludes(t, map[string]string{
+		".gitlab-ci.yml": tpl + "  - local: ci/more.yml\npublish:\n  extends: .artifact_central_login\n  image: node:22.11.0\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n  script: [npm publish]\n",
+		"ci/more.yml":    tpl + "build:\n  image: alpine:3.20.3\n  script: [make]\n",
+	})
+	if !hasFinding(got, ".gitlab-ci.yml GL081") {
+		t.Errorf("GL081 not reported: %v", got)
+	}
+}
