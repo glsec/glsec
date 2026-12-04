@@ -4,6 +4,7 @@ AWS/Deploy-ECS.gitlab-ci.yml
 Android-Fastlane.gitlab-ci.yml
 Android.gitlab-ci.yml
 Android.latest.gitlab-ci.yml
+Artifact-Central/Login.gitlab-ci.yml
 Auto-DevOps.gitlab-ci.yml
 Bash.gitlab-ci.yml
 C++.gitlab-ci.yml
