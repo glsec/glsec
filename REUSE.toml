@@ -7,3 +7,11 @@ path = "**"
 precedence = "closest"
 SPDX-FileCopyrightText = "The glsec Authors"
 SPDX-License-Identifier = "Apache-2.0"
+
+# Copies of GitLab CI/CD templates from lib/gitlab/ci/templates in
+# gitlab-org/gitlab, which GitLab licenses under MIT (#1580).
+[[annotations]]
+path = "internal/parser/templates/**"
+precedence = "override"
+SPDX-FileCopyrightText = "GitLab Inc."
+SPDX-License-Identifier = "MIT"

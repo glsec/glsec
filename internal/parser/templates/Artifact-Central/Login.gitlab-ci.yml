@@ -1,0 +1,151 @@
+# To contribute improvements to CI/CD templates, please follow the Development guide at:
+# https://docs.gitlab.com/development/cicd/templates/
+# This specific template is located at:
+# https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/ci/templates/Artifact-Central/Login.gitlab-ci.yml
+
+# Exports ARTIFACT_CENTRAL_TOKEN for jobs that publish to or pull from Artifact Central.
+# Artifacts published with it record the project, commit, pipeline, and job.
+# Needs a Linux or macOS runner and `curl` in the job image.
+#
+#   include:
+#     - template: Artifact-Central/Login.gitlab-ci.yml
+#
+#   publish:
+#     extends: .artifact_central_login
+#     script:
+#       - npm publish
+#
+# If the CI/CD ID token exchange fails, the job warns and uses CI_JOB_TOKEN, without
+# build attribution. To fail instead, set ARTIFACT_CENTRAL_REQUIRE_BUILD_ATTRIBUTION to
+# "true". The exchange rejects ID tokens older than 15 minutes, counted from when the
+# runner picks up the job, so a slow clone or cache restore can cause the fallback.
+#
+# A `before_script` in the job replaces the template's, which replaces the one in
+# `default:`. To run them all:
+#
+#   before_script:
+#     - !reference [default, before_script]
+#     - !reference [.artifact_central_login, before_script]
+#     - echo "your commands"
+#
+# ARTIFACT_CENTRAL_TOKEN is not masked. Don't print it, or write it to artifacts, caches,
+# or files in the project directory.
+
+.artifact_central_login:
+  id_tokens:
+    ARTIFACT_CENTRAL_ID_TOKEN:
+      aud: $CI_SERVER_URL/api/v4/token_exchange
+      target_audience: gitlab-artifact-registry
+  before_script:
+    - |
+      # Artifact Central login (Artifact-Central/Login.gitlab-ci.yml)
+      # Tracing would print the credentials. Restored at the end.
+      case $- in *x*) _ac_xtrace=true ;; *) _ac_xtrace=false ;; esac
+      set +x
+
+      _ac_warn() { printf '\033[0;33mWARNING: %s\033[0m\n' "$*" >&2; }
+      _ac_fail() { printf '\033[0;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
+
+      if ! command -v curl > /dev/null 2>&1; then
+        _ac_fail "Artifact Central login needs curl. Use a job image with curl, or install it before the login runs."
+      fi
+
+      # The exchange rejects expires_in above 12 hours.
+      _ac_expires_in=43200
+      case ${CI_JOB_TIMEOUT:-} in
+        '' | *[!0-9]*) ;;
+        *) if [ "$CI_JOB_TIMEOUT" -gt 0 ] && [ "$CI_JOB_TIMEOUT" -lt 43200 ]; then _ac_expires_in=$CI_JOB_TIMEOUT; fi ;;
+      esac
+
+      # The credential header comes on stdin, to keep it out of the process list.
+      _ac_curl() {
+        curl --silent --show-error --config - \
+          --connect-timeout 10 --max-time 30 --retry 3 --retry-connrefused --retry-max-time 60 \
+          --request POST \
+          --data-urlencode "audience=gitlab-artifact-registry" \
+          --data-urlencode "expires_in=${_ac_expires_in}" \
+          --write-out '%{http_code}' \
+          "$@" "${CI_SERVER_URL}/api/v4/token_exchange"
+      }
+
+      # Sets _ac_value to the string value of key $1 in _ac_body, or to empty. Allows
+      # whitespace around the colon, as in pretty-printed JSON.
+      _ac_json_string() {
+        _ac_value=
+        case $_ac_body in *"\"$1\""*) ;; *) return 0 ;; esac
+        _ac_value=${_ac_body#*"\"$1\""}
+        _ac_value=${_ac_value#"${_ac_value%%[![:space:]]*}"}
+        case $_ac_value in :*) _ac_value=${_ac_value#:} ;; *) _ac_value= ; return 0 ;; esac
+        _ac_value=${_ac_value#"${_ac_value%%[![:space:]]*}"}
+        case $_ac_value in
+          \"*) _ac_value=${_ac_value#\"}; _ac_value=${_ac_value%%\"*} ;;
+          *) _ac_value= ;;
+        esac
+      }
+
+      # Sets _ac_status, _ac_reason and, on success, _ac_token.
+      _ac_exchange() {
+        _ac_token=
+        # The runner's CA chain is for its own URL, which can differ from CI_SERVER_URL, and
+        # --cacert replaces curl's trust store. On a certificate error, retry with the default.
+        if [ -n "${CI_SERVER_TLS_CA_FILE:-}" ]; then
+          _ac_rc=0
+          _ac_response=$(printf 'header = "%s"\n' "$1" | _ac_curl --cacert "$CI_SERVER_TLS_CA_FILE") || _ac_rc=$?
+          if [ "$_ac_rc" = 60 ] || [ "$_ac_rc" = 77 ]; then
+            _ac_response=$(printf 'header = "%s"\n' "$1" | _ac_curl) || true
+          fi
+          unset _ac_rc
+        else
+          _ac_response=$(printf 'header = "%s"\n' "$1" | _ac_curl) || true
+        fi
+        _ac_body=${_ac_response%???}
+        _ac_status=${_ac_response#"$_ac_body"}
+        unset _ac_response
+        # After retries, curl prints every attempt's body. Keep the last.
+        _ac_body=${_ac_body##*\}*\{}
+
+        _ac_reason="HTTP ${_ac_status:-000}"
+        _ac_json_string message
+        if [ -z "$_ac_value" ]; then _ac_json_string error; fi
+        if [ -n "$_ac_value" ]; then _ac_reason="${_ac_reason}: ${_ac_value}"; fi
+
+        if [ "$_ac_status" = 201 ]; then
+          _ac_json_string access_token
+          _ac_token=$_ac_value
+          if [ -z "$_ac_token" ]; then _ac_reason="HTTP 201 without an access_token"; fi
+        fi
+        unset _ac_body _ac_value
+        return 0
+      }
+
+      _ac_fail_conflict() {
+        if [ "$_ac_status" = 409 ]; then
+          _ac_fail "Artifact Central login: the job's user is in more than one Artifact Central organization, which CI/CD jobs don't support yet. See https://gitlab.com/gitlab-org/gitlab/-/work_items/636235."
+        fi
+      }
+
+      if [ -n "${ARTIFACT_CENTRAL_ID_TOKEN:-}" ]; then
+        _ac_exchange "Authorization: Bearer ${ARTIFACT_CENTRAL_ID_TOKEN}"
+      else
+        _ac_token=
+        _ac_status=
+        _ac_reason="the job has no ARTIFACT_CENTRAL_ID_TOKEN"
+      fi
+
+      if [ -z "$_ac_token" ]; then
+        _ac_fail_conflict
+        if [ "${ARTIFACT_CENTRAL_REQUIRE_BUILD_ATTRIBUTION:-}" = "true" ]; then
+          _ac_fail "Artifact Central login: ID token exchange failed (${_ac_reason}) and ARTIFACT_CENTRAL_REQUIRE_BUILD_ATTRIBUTION is \"true\"."
+        fi
+        _ac_warn "ID token exchange failed (${_ac_reason}). Using CI_JOB_TOKEN: artifacts this job publishes have no build attribution. To fail instead, set ARTIFACT_CENTRAL_REQUIRE_BUILD_ATTRIBUTION to \"true\"."
+        _ac_exchange "JOB-TOKEN: ${CI_JOB_TOKEN:-}"
+        if [ -z "$_ac_token" ]; then
+          _ac_fail_conflict
+          _ac_fail "Artifact Central login: CI_JOB_TOKEN exchange failed (${_ac_reason})."
+        fi
+      fi
+
+      export ARTIFACT_CENTRAL_TOKEN="$_ac_token"
+      unset _ac_token _ac_status _ac_reason _ac_expires_in
+      unset -f _ac_warn _ac_fail _ac_curl _ac_json_string _ac_exchange _ac_fail_conflict
+      if [ "$_ac_xtrace" = true ]; then unset _ac_xtrace; set -x; else unset _ac_xtrace; fi

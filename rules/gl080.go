@@ -568,7 +568,8 @@ func matrixVariable(job *yaml.Node, name string) bool {
 }
 
 // hasUnreadInclude reports an include: glsec doesn't read: a remote, project,
-// template or component include, or a URL.
+// template or component include, or a URL. A template glsec has a copy of is
+// read (#1580).
 func hasUnreadInclude(mapping *yaml.Node) bool {
 	inc := parser.FindKey(mapping, "include")
 	if inc == nil {
@@ -585,6 +586,9 @@ func hasUnreadInclude(mapping *yaml.Node) bool {
 				return true
 			}
 		case yaml.MappingNode:
+			if parser.IsBuiltinTemplateInclude(it) {
+				continue
+			}
 			for _, k := range []string{"remote", "project", "template", "component"} {
 				if parser.FindKey(it, k) != nil {
 					return true
