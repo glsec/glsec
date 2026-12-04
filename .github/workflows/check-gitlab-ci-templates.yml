@@ -4,7 +4,8 @@ name: Check GitLab CI templates
 # lib/gitlab/ci/templates/ (Docker, Kaniko, Terraform, Cosign, the security
 # scanners, …). Each template is a tool GitLab recommends running inside a
 # pipeline; a new one is a new tool whose misconfigurations glsec may need a
-# rule for. Mirrors check-gitlab-ci-schema.yml.
+# rule for. Mirrors check-gitlab-ci-schema.yml. A second step compares the
+# embedded template copies in internal/parser/templates with GitLab (#1580).
 #
 # Compares the template list with the reviewed snapshot in
 # .github/gitlab-ci-templates.txt and opens an issue on a difference, or updates
@@ -85,4 +86,35 @@ jobs:
             echo "Updated #$existing."
           else
             gh issue create --title "$title" --label enhancement --label rule --body-file "$RUNNER_TEMP/body.md"
+          fi
+
+      # glsec's embedded copies of a few templates (internal/parser/templates,
+      # #1580) are context for the rules; a copy GitLab changed is refreshed.
+      - name: Compare the embedded template copies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if diff=$(bash .github/scripts/embedded-gitlab-templates.sh check); then
+            echo "The embedded template copies match GitLab's master."
+            exit 0
+          fi
+          {
+            echo "GitLab changed CI/CD templates that glsec carries a copy of in \`internal/parser/templates\` (#1580):"
+            echo
+            while IFS= read -r line; do echo "- $line"; done <<< "$diff"
+            echo
+            echo "Review GitLab's change for what the rules read (hidden jobs, \`rules:\`, \`id_tokens:\`, scripts), then refresh the copies and \`TemplateSource\` and close this issue with the commit:"
+            echo
+            echo '```sh'
+            echo "bash .github/scripts/embedded-gitlab-templates.sh update"
+            echo '```'
+          } > "$RUNNER_TEMP/embedded.md"
+          title="Embedded GitLab CI/CD templates changed"
+          existing=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$existing" -F "body=@$RUNNER_TEMP/embedded.md" --silent
+            echo "Updated #$existing."
+          else
+            gh issue create --title "$title" --label core --body-file "$RUNNER_TEMP/embedded.md"
           fi

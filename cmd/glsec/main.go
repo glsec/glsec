@@ -1151,7 +1151,40 @@ func (p *pipelineFiles) collect(doc *parser.Document, optional bool) []*parser.D
 			follow("include", path, true, conditional, triggerEdge{from: doc, protected: rules.IncludeRulesProtectedOnly(include.Rules), restricted: rules.IncludeRulesRestricted(include.Rules, childOpen)})
 		}
 	}
+	for _, name := range parser.TemplateIncludes(doc.Root) {
+		p.includeTemplate(doc, pipeline, name)
+	}
 	return all
+}
+
+// includeTemplate adds glsec's copy of a GitLab CI/CD template that doc
+// includes with include: template: to its pipeline (#1580), and the templates
+// that one includes. A template is context only: its hidden jobs and global
+// keywords reach the files that use them, but it is not scanned itself, since
+// its own jobs are GitLab's. A template glsec has no copy of stays unread.
+func (p *pipelineFiles) includeTemplate(doc, pipeline *parser.Document, name string) {
+	data, ok := parser.BuiltinTemplate(name)
+	if !ok {
+		return
+	}
+	key := parser.TemplateFilePrefix + name
+	if known, ok := p.members[pipeline][key]; ok {
+		if known != nil {
+			doc.Includes = append(doc.Includes, known)
+		}
+		return
+	}
+	p.members[pipeline][key] = nil
+	t, err := parser.Parse(data, key)
+	if err != nil {
+		return
+	}
+	t.IncludedBy = pipeline
+	p.members[pipeline][key] = t
+	doc.Includes = append(doc.Includes, t)
+	for _, n := range parser.TemplateIncludes(t.Root) {
+		p.includeTemplate(t, pipeline, n)
+	}
 }
 
 // resolveParentProtection marks the child pipelines and included files that
@@ -1272,6 +1305,10 @@ func withPipelineContext(docs []*parser.Document) []*parser.Document {
 	for _, d := range docs {
 		if d.IncludedBy != nil && pipelines[d.IncludedBy] == nil {
 			pipelines[d.IncludedBy] = parser.MergeOrder(d.IncludedBy)
+		}
+		// A pipeline whose only included files are templates (#1580).
+		if d.IncludedBy == nil && len(d.Includes) > 0 && pipelines[d] == nil {
+			pipelines[d] = parser.MergeOrder(d)
 		}
 	}
 	if len(pipelines) == 0 {
