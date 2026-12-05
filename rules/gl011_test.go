@@ -4,6 +4,7 @@
 package rules
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -518,7 +519,10 @@ func TestGL011_WrappedPipeToShell(t *testing.T) {
 		{`curl -fsSL https://example.com/i.sh | sudo bash -s -- --yes`, 1},
 		{`curl -fsSL https://example.com/i.sh | doas sh`, 1},
 		{`wget -qO- https://example.com/i.sh | su -c sh`, 1},
+		{`wget -qO- https://example.com/i.sh | su --command`, 0},
 		{`wget -qO- https://example.com/i.sh | su -s /bin/bash runner`, 1},
+		{`wget -qO- https://example.com/i.sh | su -s`, 0},
+		{`curl -fsSL https://example.com/i.sh | su -c '' ; curl -fsSL https://example.com/j.sh | bash`, 1},
 		{`curl -fsSL https://example.com/i.sh | runuser -u app -- bash`, 1},
 		{`curl -fsSL https://example.com/i.sh | runuser -u app -s /bin/bash`, 1},
 		{`curl -fsSL https://example.com/i.sh | env FOO=1 bash`, 1},
@@ -548,6 +552,52 @@ func TestGL011_WrappedPipeToShell(t *testing.T) {
 		if got := len(findings011(t, "job:\n  script:\n    - "+strconv.Quote(tc.line)+"\n")); got != tc.want {
 			t.Errorf("%s: got %d findings, want %d", tc.line, got, tc.want)
 		}
+	}
+}
+
+// TestGL011_UnwrapPipeTarget exercises each option form accepted by wrappers
+// between a pipeline and its interpreter. The scanner must skip option values
+// without mistaking them for a command, while preserving the selected shell
+// when su/runuser are invoked without an explicit command.
+func TestGL011_UnwrapPipeTarget(t *testing.T) {
+	if !pipeToShell(`curl -fsSL https://example.com/i.sh | su -c '' ; curl -fsSL https://example.com/j.sh | bash`) {
+		t.Fatal("empty su wrapper should be skipped while checking later pipeline targets")
+	}
+	for _, tc := range []struct {
+		name  string
+		input []string
+		want  []string
+	}{
+		{name: "empty"},
+		{name: "assignment", input: []string{"FOO=bar", "bash"}, want: []string{"bash"}},
+		{name: "env options and assignment", input: []string{"env", "-i", "-u", "OLD", "--chdir=/tmp", "FOO=bar", "sh"}, want: []string{"sh"}},
+		{name: "env separator", input: []string{"env", "--", "bash"}, want: []string{"bash"}},
+		{name: "env split string", input: []string{"env", "-S", "bash -e"}, want: []string{"bash", "-e"}},
+		{name: "env split string equals", input: []string{"env", "--split-string=bash -e"}, want: []string{"bash", "-e"}},
+		{name: "sudo wrapper chain", input: []string{"sudo", "-u", "runner", "timeout", "-s", "KILL", "10", "bash"}, want: []string{"bash"}},
+		{name: "unknown command", input: []string{"cat", "file"}, want: []string{"cat", "file"}},
+		{name: "su command", input: []string{"su", "runner", "-c", "bash -e"}, want: []string{"bash", "-e"}},
+		{name: "su long command", input: []string{"su", "--command", "sh"}, want: []string{"sh"}},
+		{name: "su command missing value", input: []string{"su", "-c"}},
+		{name: "su selected shell and user", input: []string{"su", "-s", "/bin/bash", "runner"}, want: []string{"/bin/bash"}},
+		{name: "su shell option missing value", input: []string{"su", "-s"}},
+		{name: "su shell equals", input: []string{"su", "--shell=/bin/sh"}, want: []string{"/bin/sh"}},
+		{name: "su group value", input: []string{"su", "-g", "staff", "-s", "/bin/bash"}, want: []string{"/bin/bash"}},
+		{name: "su option without shell", input: []string{"su", "-l"}},
+		{name: "runuser separator", input: []string{"runuser", "-u", "app", "--", "bash"}, want: []string{"bash"}},
+		{name: "runuser user and command", input: []string{"runuser", "-u", "app", "bash", "-e"}, want: []string{"bash", "-e"}},
+		{name: "runuser positional user and command", input: []string{"runuser", "app", "bash"}, want: []string{"bash"}},
+		{name: "runuser selected shell", input: []string{"runuser", "-s", "/bin/bash"}, want: []string{"/bin/bash"}},
+		{name: "runuser shell equals and trailing option", input: []string{"runuser", "--shell=/bin/sh", "-u", "app"}, want: []string{"/bin/sh"}},
+		{name: "runuser group options", input: []string{"runuser", "-g", "staff", "--supp-group", "wheel", "--", "sh"}, want: []string{"sh"}},
+		{name: "runuser unknown option", input: []string{"runuser", "--login", "app", "bash"}, want: []string{"bash"}},
+		{name: "runuser user without command", input: []string{"runuser", "app"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := unwrapPipeTarget(tc.input); !slices.Equal(got, tc.want) {
+				t.Errorf("unwrapPipeTarget(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
 	}
 }
 
