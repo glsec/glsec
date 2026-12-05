@@ -25,7 +25,8 @@ func (r *gl033) Check(doc *yaml.Node, file string) []finding.Finding {
 
 // checkDebugVars flags GitLab debug toggles committed in a variables: block.
 // CI_DEBUG_TRACE dumps every variable value to the log (error); CI_DEBUG_SERVICES
-// dumps service-container logs including their credentials (warn).
+// streams service-container logs into the job log, where unmasked values can
+// leak (warn).
 func checkDebugVars(node *yaml.Node, file, job string) []finding.Finding {
 	if node == nil || node.Kind != yaml.MappingNode {
 		return nil
@@ -59,7 +60,7 @@ func checkDebugVars(node *yaml.Node, file, job string) []finding.Finding {
 				RuleID:   "GL033",
 				Severity: finding.Warn,
 				Job:      job,
-				Message:  "CI_DEBUG_SERVICES: \"true\" is committed — verbose service-container logging leaks their startup environment and credentials to the job log; remove it and use the GitLab UI run-pipeline dialog for transient debugging",
+				Message:  "CI_DEBUG_SERVICES: \"true\" is committed — verbose service-container logging streams the services' output into the job log, so unmasked values and anything a service prints about its configuration can leak; remove it and use the GitLab UI run-pipeline dialog for transient debugging",
 				File:     file,
 				Line:     key.Line,
 				Col:      key.Column,
