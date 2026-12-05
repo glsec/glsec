@@ -1437,6 +1437,11 @@ func TestGL080ScriptHelpers(t *testing.T) {
 		"crane push img.tar reg/x:$CI_COMMIT_SHA": true,
 		"crane push img.tar reg/x:latest":         false,
 		"crane copy a b":                          false,
+		"crane copy a reg/x:$CI_COMMIT_SHA":       true,
+		"crane tag reg/x:build $CI_COMMIT_SHA":    true,
+		"crane tag reg/x:build latest":            false,
+		"crane mutate a -t reg/x:$CI_COMMIT_SHA":  true,
+		"crane mutate a --label x=y":              false,
 		"crane push":                              false,
 	} {
 		if got := ephemeralImagePush(strings.Fields(in), nil, nil, nil); got != want {

@@ -28,7 +28,7 @@ var deployStageKeywords = []string{"deploy", "release", "publish", "ship"}
 // position, so `# build for deploy`, `deploy/compose.yml` or
 // `--no-check-publish` no longer read as a deployment (#1096, release FP scan).
 var deployCmdRe = mustCompilePrefiltered(
-	`(?:docker|podman|buildah|crane|nerdctl|ko)\s+push\b|(?:docker|podman|nerdctl)\s+image\s+push\b|` + buildPushPattern + `|` + skopeoPushPattern +
+	`(?:docker|podman|buildah|nerdctl|ko)\s+push\b|(?:docker|podman|nerdctl)\s+image\s+push\b|` + buildPushPattern + `|` + skopeoPushPattern + `|` + cranePushPattern +
 		`|helm\s+(?:push|cm-push|upgrade|install)\b` +
 		`|twine\s+upload\b|cargo\s+publish\b|(?:npm|yarn|pnpm)\s+publish\b|gem\s+push\b|dotnet\s+nuget\s+push\b|(?:uv|flit|poetry|maturin)\s+(?:publish|upload)\b` +
 		`|kubectl\s+(?:apply|rollout|set|create|patch|replace)\b|(?:^|[^0-9a-z_.-])(?:kustomize|argocd)\b|skaffold\s+(?:run|deploy)\b` +
@@ -51,6 +51,12 @@ const buildPushPattern = `docker\s+(?:buildx\s+)?(?:build|bake)\b(?:[^|;&\n]|\\\
 // last operand, is a registry: docker://… (#1556). A copy into a local
 // directory, archive or containers-storage pushes nothing.
 const skopeoPushPattern = `skopeo\s+(?:--?\S+\s+)*?(?:copy|sync)\b[^|;&\n]*\s["']?docker://[^\s|;&"']+["']?\s*(?:$|[|;&\n])`
+
+// cranePushPattern matches a crane command that writes to a registry: push,
+// copy/cp and tag, and mutate or append when they name the image to write
+// with -t/--tag (#1583). Without -t, mutate and append print a digest and
+// push nothing.
+const cranePushPattern = `crane\s+(?:push|copy|cp|tag)\b|crane\s+(?:mutate|append)\b[^|;&\n]*\s(?:-t|--tag)(?:[=\s]|$)`
 
 // gitlabPackagesURL matches a lowercased GitLab package registry API path of
 // a project.
