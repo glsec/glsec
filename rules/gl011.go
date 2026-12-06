@@ -40,7 +40,10 @@ const shellPath = `(?:\.{0,2}/(?:[\w.-]+/)*)?`
 // pipeInto matches a pipe and any command wrappers before the interpreter it
 // feeds. Wrapper options come from commandWrappers so this stays in sync with
 // unwrapCommand; su, runuser and env have dedicated handling there (#1131,
-// #1591). Value-taking options consume their value before the interpreter.
+// #1591). A value-taking letter takes the next word or the rest of its token,
+// so it never stands alone: in `sudo -u node tee` node is the value, not the
+// target. The pipe must not follow another |, so `a || exec /bin/sh` is not
+// read as a pipe into sh.
 var pipeInto = pipeIntoPattern()
 
 func pipeIntoPattern() string {
@@ -49,11 +52,13 @@ func pipeIntoPattern() string {
 		wrapper := commandWrappers[name]
 		options := []string{}
 		if wrapper.values != "" {
-			// commandWrapper.skip consumes a following value when the first
-			// value-taking short option is the final character in the cluster.
-			options = append(options, `-[a-zA-Z]*[`+wrapper.values+`]\s+[^\s|;&]+`)
+			options = append(options,
+				`-[a-zA-Z]*[`+wrapper.values+`]\s+[^\s|;&]+`,
+				`-[a-zA-Z]*[`+wrapper.values+`][^\s|;&]+`,
+				`-[^`+wrapper.values+`\s|;&]+`)
+		} else {
+			options = append(options, `-[^\s|;&]+`)
 		}
-		options = append(options, `-[a-zA-Z]+[^\s|;&]*`, `-[a-zA-Z]+`)
 		for _, long := range wrapper.long {
 			long = regexp.QuoteMeta(long)
 			options = append(options, long+`=[^\s|;&]*`, long+`\s+[^\s|;&]+`)
@@ -72,7 +77,7 @@ func pipeIntoPattern() string {
 		`|-[abcdefijklmnoqsvwxyzABEFGHIJKLMNOPQRSTVWXYZ]|-[a-zA-Z]{2,}`+
 		`|--[a-zA-Z][\w-]*(?:=[^\s|;&]*)?|--`+
 		`|[A-Za-z_]\w*=[^\s|;&]*))*\s+`)
-	return `\|\s*(?:` + strings.Join(wrappers, `|`) + `)*`
+	return `(?:^|[^|])\|\s*(?:` + strings.Join(wrappers, `|`) + `)*`
 }
 
 var (
@@ -151,6 +156,10 @@ func (r *gl011) Check(doc *yaml.Node, file string) []finding.Finding {
 		// Each line of a block on its own: a curl on one line and a pipe into
 		// an interpreter on another are two unrelated commands.
 		for _, l := range logicalLines(item.Value) {
+			// A whole-line comment runs nothing, so a pipe written in one is not code.
+			if strings.HasPrefix(strings.TrimSpace(l.text), "#") {
+				continue
+			}
 			kind := isDownloadExecute(l.text)
 			if child := childShellDownloadExecute(l.text); child > kind {
 				kind = child
@@ -242,22 +251,22 @@ func detectDownloadExecute(line string) gl011Match {
 	}
 	// A download inside $(…) piped into an interpreter, e.g. echo "$(curl …)" | bash.
 	// The quoted substitution is stripped above, so match the raw line.
-	if downloadSubstRe.MatchString(line) && pipeToShell(interpreterDashCRe.ReplaceAllString(line, "| data")) {
+	if downloadSubstRe.MatchString(line) && pipeToShellRe.MatchString(interpreterDashCRe.ReplaceAllString(line, "| data")) {
 		return gl011RemoteDownload
 	}
 	if downloadFeedsInterpreter(stripped) {
 		return gl011RemoteDownload
 	}
-	if pipeToShell(stripped) && (base64ExecRe.MatchString(stripped) || base32ExecRe.MatchString(stripped) || hexExecRe.MatchString(stripped)) {
+	if base64ExecRe.MatchString(stripped) || base32ExecRe.MatchString(stripped) || hexExecRe.MatchString(stripped) {
 		return gl011EncodedPayload
 	}
-	if hexEscapeRe.MatchString(line) && escapePrinterRe.MatchString(stripped) && pipeToShell(stripped) {
+	if hexEscapeRe.MatchString(line) && escapePrinterRe.MatchString(stripped) && pipeToShellRe.MatchString(stripped) {
 		return gl011EncodedPayload
 	}
 	// Retain the original broad detection for downloads invoked through wrappers
 	// (xargs, busybox, docker, shell groups). Pipeline scoping above selects the
 	// provenance of decoded payloads; it must not suppress these findings.
-	if downloadToolRe.MatchString(stripped) && pipeToShell(stripped) {
+	if downloadToolRe.MatchString(stripped) && pipeToShellRe.MatchString(stripped) {
 		return gl011RemoteDownload
 	}
 	// PowerShell commands usually arrive quoted (pwsh -c "…"), so match the raw line.
@@ -345,137 +354,13 @@ func downloadFeedsInterpreter(script string) bool {
 					}
 				}
 			}
-			if hasDownload && pipeToShell(pipeline.String()) {
+			if hasDownload && pipeToShellRe.MatchString(pipeline.String()) {
 				return true
 			}
 		}
 		i = j + 1
 	}
 	return false
-}
-
-// pipeToShell confirms that a pipeline target unwraps to an interpreter. The
-// regular expression is a cheap candidate gate; parsing each actual target
-// prevents an option value such as `sudo -u node` from looking like `node`.
-func pipeToShell(script string) bool {
-	if !pipeToShellRe.MatchString(script) {
-		return false
-	}
-	commands := shellCommands(script)
-	for i := 1; i < len(commands); i++ {
-		if !commands[i-1].piped {
-			continue
-		}
-		words := unwrapPipeTarget(shellWords(commands[i].text))
-		if len(words) == 0 {
-			continue
-		}
-		switch commandName(words) {
-		case "bash", "sh", "python", "python2", "python3", "ruby", "perl", "node":
-			return true
-		}
-	}
-	return false
-}
-
-// unwrapPipeTarget follows command wrappers until it reaches the program that
-// receives the pipe. Most wrappers are described by commandWrappers; su and
-// runuser keep their existing bespoke pipe-target option behavior (#1131).
-func unwrapPipeTarget(words []string) []string {
-	for len(words) > 0 {
-		name := commandName(words)
-		switch {
-		case name == "env":
-			words = skipEnvOptions(words[1:])
-		case name == "su":
-			words = skipSuPipeOptions(words[1:])
-		case name == "runuser":
-			words = skipRunuserPipeOptions(words[1:])
-		case assignmentRe.MatchString(words[0]):
-			words = words[1:]
-		default:
-			wrapper, ok := commandWrappers[name]
-			if !ok {
-				return words
-			}
-			words = wrapper.skip(words[1:])
-		}
-	}
-	return nil
-}
-
-func skipSuPipeOptions(words []string) []string {
-	var selectedShell []string
-	for len(words) > 0 {
-		option := words[0]
-		if option == "-c" || option == "--command" {
-			if len(words) == 1 {
-				return nil
-			}
-			return append(shellWords(words[1]), words[2:]...)
-		}
-		if option == "-s" || option == "--shell" {
-			if len(words) > 1 {
-				selectedShell = shellWords(words[1])
-				words = words[2:]
-			} else {
-				return nil
-			}
-			continue
-		}
-		if strings.HasPrefix(option, "--shell=") {
-			selectedShell = shellWords(strings.TrimPrefix(option, "--shell="))
-			words = words[1:]
-			continue
-		}
-		if !strings.HasPrefix(option, "-") {
-			// `su USER -c COMMAND`: skip the user and keep reading options.
-			words = words[1:]
-			continue
-		}
-		words = words[1:]
-		if option == "-g" || option == "--group" {
-			words = words[min(1, len(words)):]
-		}
-	}
-	return selectedShell
-}
-
-func skipRunuserPipeOptions(words []string) []string {
-	var selectedShell []string
-	hasUser := false
-	for len(words) > 0 {
-		option := words[0]
-		if option == "--" {
-			return words[1:]
-		}
-		if !strings.HasPrefix(option, "-") {
-			// runuser accepts the user before the command when -- is omitted.
-			if hasUser {
-				return words
-			}
-			if len(words) > 1 {
-				return words[1:]
-			}
-			return selectedShell
-		}
-		words = words[1:]
-		switch {
-		case option == "-u" || option == "--user":
-			hasUser = true
-			words = words[min(1, len(words)):]
-		case option == "-s" || option == "--shell":
-			if len(words) > 0 {
-				selectedShell = shellWords(words[0])
-				words = words[1:]
-			}
-		case strings.HasPrefix(option, "--shell="):
-			selectedShell = shellWords(strings.TrimPrefix(option, "--shell="))
-		case option == "-g" || option == "--group" || option == "-G" || option == "--supp-group":
-			words = words[min(1, len(words)):]
-		}
-	}
-	return selectedShell
 }
 
 func truncate(s string, n int) string {
