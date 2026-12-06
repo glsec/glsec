@@ -1004,17 +1004,18 @@ func ephemeralImagePush(words []string, jobVars, globalVars *yaml.Node, shellVar
 	switch commandName(words) {
 	case "docker", "podman", "buildah", "nerdctl", "skopeo":
 	case "crane":
-		// crane push TARBALL IMAGE writes the last operand.
-		if len(words) < 3 || words[1] != "push" {
+		// push, copy and cp write the last operand, tag the repository of
+		// IMAGE with TAG, mutate and append their -t values.
+		refs := craneWrittenRefs(words)
+		if len(refs) == 0 {
 			return false
 		}
-		last := ""
-		for _, w := range words[2:] {
-			if !strings.HasPrefix(w, "-") {
-				last = w
+		for _, ref := range refs {
+			if !perRunValue(ref, jobVars, globalVars, shellVars) {
+				return false
 			}
 		}
-		return last != "" && perRunValue(last, jobVars, globalVars, shellVars)
+		return true
 	default:
 		return false
 	}

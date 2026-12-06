@@ -21,7 +21,7 @@ func (r *gl015) ID() string { return "GL015" }
 var (
 	// dockerCmdRe matches docker or podman build/push/tag/buildx commands,
 	// also in the image management form (docker image push, #1554).
-	dockerCmdRe = mustCompilePrefiltered(`\b(?:docker|podman)\s+(?:image\s+)?(?:build|push|tag|buildx)\b`)
+	dockerCmdRe = mustCompilePrefiltered(`\b(?:docker|podman)\s+(?:image\s+)?(?:build|push|tag|buildx)\b|\bcrane\s+(?:push|copy|cp|tag|mutate|append)\b`)
 
 	// userControlledTagRe matches an image tag that uses a user-controlled variable,
 	// i.e. a colon (tag separator) followed by a user-controlled predefined variable.
@@ -116,6 +116,9 @@ func (r *gl015) Check(doc *yaml.Node, file string) []finding.Finding {
 // writes: the -t/--tag values of build, the target of tag, the image of push.
 // The source of `docker tag` and values such as --label are only read.
 func writtenImageRefs(words []string) []string {
+	if commandName(words) == "crane" {
+		return craneWrittenRefs(words)
+	}
 	if name := commandName(words); name != "docker" && name != "podman" || len(words) < 2 {
 		return nil
 	}
@@ -256,4 +259,44 @@ func (in *Inheritance) extendsAncestors(job *yaml.Node) []string {
 	}
 	walk(job, 0)
 	return out
+}
+
+// craneWrittenRefs returns the image references a crane command writes to a
+// registry (#1583): the last operand of push, copy and cp; the repository of
+// IMAGE with the new TAG for tag; and the -t/--tag values of mutate and
+// append. Other crane commands, and mutate or append without -t, write
+// nothing.
+func craneWrittenRefs(words []string) []string {
+	var sub string
+	var positional, tags []string
+	for i := 1; i < len(words); i++ {
+		a := words[i]
+		switch {
+		case a == "-t" || a == "--tag":
+			if i+1 < len(words) {
+				tags = append(tags, words[i+1])
+				i++
+			}
+		case strings.HasPrefix(a, "--tag="):
+			tags = append(tags, strings.TrimPrefix(a, "--tag="))
+		case strings.HasPrefix(a, "-"):
+		case sub == "":
+			sub = a
+		default:
+			positional = append(positional, a)
+		}
+	}
+	switch sub {
+	case "push", "copy", "cp":
+		if len(positional) > 0 {
+			return positional[len(positional)-1:]
+		}
+	case "tag":
+		if len(positional) > 1 {
+			return []string{imageRepository(positional[0]) + ":" + positional[1]}
+		}
+	case "mutate", "append":
+		return tags
+	}
+	return nil
 }
