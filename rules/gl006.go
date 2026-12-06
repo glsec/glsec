@@ -116,6 +116,10 @@ var secretPatterns = []secretPattern{
 	// Incoming webhooks under /services/, and workflow and trigger webhooks
 	// of Slack's Workflow Builder.
 	{"Slack webhook URL", mustCompilePrefiltered(`^https://hooks\.slack\.com/(?:services/T[A-Za-z0-9_]+/B[A-Za-z0-9_]+/[A-Za-z0-9_]{20,}|(?:workflows|triggers)/T[A-Za-z0-9_]+/(?:[A-Za-z0-9_]+/)+[A-Za-z0-9_]{20,})$`)},
+	// A Discord webhook URL carries its own credential: the 17-19 digit webhook
+	// ID, then a 68-character token. A query string such as ?wait=true or
+	// ?thread_id=… may follow the token.
+	{"Discord webhook URL", mustCompilePrefiltered(`^https?://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api(?:/v[0-9]{1,2})?/webhooks/[0-9]{17,19}/[A-Za-z0-9_-]{68}(?:\?[A-Za-z0-9_=&.-]*)?$`)},
 	{"Alibaba access key ID", mustCompilePrefiltered(`^LTAI[A-Za-z0-9]{20}$`)},
 	{"Private Packagist token", mustCompilePrefiltered(`^packagist_[a-z]{3}_[a-f0-9]{68}$`)},
 	{"Adobe client secret", mustCompilePrefiltered(`^p8e-[a-z0-9]{32}$`)},

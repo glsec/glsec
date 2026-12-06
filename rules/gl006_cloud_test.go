@@ -67,6 +67,16 @@ func cloudTokens() []struct{ name, value, short string } {
 		"sg"+"p_"+tokenBody(hexAlphabet, 16)+"_"+tokenBody(hexAlphabet, 39))
 	teams := "https://contoso.webhook.office.com/webhook" + "b2/" + uuidLike() + "@" + uuidLike() + "/IncomingWebhook/" + tokenBody(hexAlphabet, 32) + "/" + uuidLike()
 	add("Microsoft Teams webhook URL", teams, strings.TrimSuffix(teams, "8d"))
+	discordID := tokenBody("0123456789", 18)
+	discordToken := tokenBody(urlAlphabet, 68)
+	add("Discord webhook URL", "https://discord.com/api/webhooks/"+discordID+"/"+discordToken,
+		"https://discord.com/api/webhooks/"+discordID+"/"+tokenBody(urlAlphabet, 67))
+	add("Discord webhook URL", "https://discordapp.com/api/webhooks/"+discordID+"/"+discordToken+"?wait=true",
+		"https://discordapp.com/api/webhooks/"+discordID+"/"+tokenBody(urlAlphabet, 67)+"?wait=true")
+	add("Discord webhook URL", "https://canary.discord.com/api/v10/webhooks/"+discordID+"/"+discordToken+"?thread_id=1234",
+		"https://canary.discord.com/api/v10/webhooks/"+tokenBody("0123456789", 16)+"/"+discordToken+"?thread_id=1234")
+	add("Discord webhook URL", "https://ptb.discord.com/api/webhooks/"+discordID+"/"+discordToken,
+		"https://ptb.discord.com/api/webhooks/"+discordID)
 	return out
 }
 
@@ -95,5 +105,26 @@ func TestGL006_FlyTokenAsFlyctlPrintsIt(t *testing.T) {
 	f := findings006(t, "variables:\n  FLY: \""+value+"\"\nbuild:\n  script: [echo ok]\n")
 	if len(f) != 1 || !strings.Contains(f[0].Message, "Fly.io macaroon token") {
 		t.Errorf("got %v, want one Fly.io macaroon token finding", f)
+	}
+}
+
+func TestDiscordWebhookStaysQuietOnNonSecrets(t *testing.T) {
+	id := tokenBody("0123456789", 18)
+	for _, v := range []string{
+		"$DISCORD_WEBHOOK",
+		"https://discord.com/api/webhooks/$WEBHOOK_ID/$WEBHOOK_TOKEN",
+		"https://discord.com/api/webhooks/" + id,
+		"https://discord.com/api/webhooks/" + id + "/<token>",
+		"https://discord.com/api/webhooks/" + id + "/" + strings.Repeat("x", 20),
+		"https://discord.com/api/webhooks/" + id + "/YOUR_TOKEN",
+		"https://discord.gg/abcdefg",
+		"https://cdn.discordapp.com/attachments/" + id + "/" + tokenBody(urlAlphabet, 68),
+	} {
+		if f := findings006(t, "variables:\n  VALUE: \""+v+"\"\nbuild:\n  script: [echo ok]\n"); len(f) != 0 {
+			t.Errorf("%q: got %v, want no finding", v, f)
+		}
+		if f := findings088(t, "build:\n  script:\n    - curl -d '{}' \""+v+"\"\n"); len(f) != 0 {
+			t.Errorf("script %q: got %v, want no finding", v, f)
+		}
 	}
 }
