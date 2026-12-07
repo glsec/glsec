@@ -5,6 +5,9 @@ package rules
 
 import (
 	"fmt"
+	"maps"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/glsec/glsec/internal/finding"
@@ -34,16 +37,48 @@ const shellAlt = `bash|sh|python[23]?|ruby|perl|node`
 // metamorphic): writing the shell with a path must not evade the rule.
 const shellPath = `(?:\.{0,2}/(?:[\w.-]+/)*)?`
 
-// pipeInto matches a pipe and any privilege or environment wrappers before
-// the command it feeds: | sudo -E bash, | doas sh, | su -c sh,
-// | runuser -u app -- bash, | sudo env FOO=1 bash (#1131). An option that
-// takes a value (-u user) consumes it, so | sudo -u node tee x does not read
-// the user name as the interpreter.
-const pipeInto = `\|\s*(?:(?:sudo|doas|su|runuser|env)(?:\s+(?:` +
-	`-[ugCDhprtU]\s+[^\s|;&-][^\s|;&]*` +
-	`|-[abcdefijklmnoqsvwxyzABEFGHIJKLMNOPQRSTVWXYZ]|-[a-zA-Z]{2,}` +
-	`|--[a-zA-Z][\w-]*(?:=[^\s|;&]*)?|--` +
-	`|[A-Za-z_]\w*=[^\s|;&]*))*\s+)*`
+// pipeInto matches a pipe and any command wrappers before the interpreter it
+// feeds. Wrapper options come from commandWrappers so this stays in sync with
+// unwrapCommand; su, runuser and env have dedicated handling there (#1131,
+// #1591). A value-taking letter takes the next word or the rest of its token,
+// so it never stands alone: in `sudo -u node tee` node is the value, not the
+// target. The pipe must not follow another |, so `a || exec /bin/sh` is not
+// read as a pipe into sh.
+var pipeInto = pipeIntoPattern()
+
+func pipeIntoPattern() string {
+	wrappers := make([]string, 0, len(commandWrappers)+1)
+	for _, name := range slices.Sorted(maps.Keys(commandWrappers)) {
+		wrapper := commandWrappers[name]
+		options := []string{}
+		if wrapper.values != "" {
+			options = append(options,
+				`-[a-zA-Z]*[`+wrapper.values+`]\s+[^\s|;&]+`,
+				`-[a-zA-Z]*[`+wrapper.values+`][^\s|;&]+`,
+				`-[^`+wrapper.values+`\s|;&]+`)
+		} else {
+			options = append(options, `-[^\s|;&]+`)
+		}
+		for _, long := range wrapper.long {
+			long = regexp.QuoteMeta(long)
+			options = append(options, long+`=[^\s|;&]*`, long+`\s+[^\s|;&]+`)
+		}
+		// Unknown long flags are still dropped by commandWrapper.skip, but
+		// they do not consume a following word unless written with '='.
+		options = append(options, `--[a-zA-Z][\w-]*(?:=[^\s|;&]*)?`, `--`)
+		wrapperPattern := `(?:` + strings.Join(options, `|`) + `)`
+		positional := strings.Repeat(`\s+[^\s|;&]+`, wrapper.args)
+		wrappers = append(wrappers, regexp.QuoteMeta(name)+`(?:\s+`+wrapperPattern+`)*`+positional+`\s+`)
+	}
+	// Keep the wrappers with bespoke argument rules that are already supported
+	// by pipeInto: su -c sh, runuser -u app -- bash, and env FOO=1 bash.
+	wrappers = append(wrappers, `(?:su|runuser|env)(?:\s+(?:`+
+		`-[ugCDhprtU]\s+[^\s|;&-][^\s|;&]*`+
+		`|-[abcdefijklmnoqsvwxyzABEFGHIJKLMNOPQRSTVWXYZ]|-[a-zA-Z]{2,}`+
+		`|--[a-zA-Z][\w-]*(?:=[^\s|;&]*)?|--`+
+		`|[A-Za-z_]\w*=[^\s|;&]*))*\s+`)
+	return `(?:^|[^|])\|\s*(?:` + strings.Join(wrappers, `|`) + `)*`
+}
 
 var (
 	// interpreterDashCRe matches a pipe into an interpreter that gets its code
@@ -121,6 +156,10 @@ func (r *gl011) Check(doc *yaml.Node, file string) []finding.Finding {
 		// Each line of a block on its own: a curl on one line and a pipe into
 		// an interpreter on another are two unrelated commands.
 		for _, l := range logicalLines(item.Value) {
+			// A whole-line comment runs nothing, so a pipe written in one is not code.
+			if strings.HasPrefix(strings.TrimSpace(l.text), "#") {
+				continue
+			}
 			kind := isDownloadExecute(l.text)
 			if child := childShellDownloadExecute(l.text); child > kind {
 				kind = child
