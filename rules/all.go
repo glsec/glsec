@@ -105,5 +105,6 @@ func All() []rule.Rule {
 		GL095,
 		GL096,
 		GL097,
+		GL098,
 	}
 }

@@ -42,6 +42,10 @@ type Document struct {
 	// trigger: include: (#1502). Its pipeline source is always
 	// parent_pipeline.
 	Child bool
+	// MergeRequestParent is set on a child pipeline, and on the files it
+	// includes, when a trigger job can start it from a merge request pipeline
+	// and no pipeline other than a child one uses the file (#1586).
+	MergeRequestParent bool
 	// ProtectedByParent is set when every trigger job that starts this child
 	// pipeline, or every include: entry that pulls this file in through
 	// rules:, runs on protected refs only, directly or because the file it is

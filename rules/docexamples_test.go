@@ -111,6 +111,9 @@ func TestDocExamples(t *testing.T) {
 						t.Errorf("docs/rules/%s.md:%d: example trips %s: %s", id, ex.line+f.Line, s.ID(), f.Message)
 					}
 				}
+				if place := fixtureContext[id]; place != nil {
+					place(doc)
+				}
 				n := len(Check(r, doc, ".gitlab-ci.yml"))
 				// Inline suppressions are applied by the CLI, not by Check;
 				// verify the underlying rule still fires on the unsuppressed YAML
