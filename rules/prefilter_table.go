@@ -362,6 +362,7 @@ var prefilterTable = map[string]prefilterLits{
 	"\\bNODE_TLS_REJECT_UNAUTHORIZED\\s*=\\s*[\"']?0\\b": {anyOf: []string{"NODE_TLS_REJECT_UNAUTHORIZED"}},
 	"\\bPIP_ONLY_BINARY=[\"']?:all:|\\bUV_NO_BUILD=[\"']?(?:1|[Tt]rue|yes|on)\\b|\\bPOETRY_INSTALLER_ONLY_BINARY=[\"']?(?::all:|[Tt]rue)|\\bconfig\\s+set\\s+(?:global|install)\\.only-binary\\s+[\"']?:all:|\\bconfig\\s+installer\\.only-binary\\s+[\"']?(?::all:|[Tt]rue)|only-binary\\s*=\\s*:all:": {anyOf: []string{"pip_only_binary=:all:", "pip_only_binary=\":all:", "pip_only_binary=':all:", "uv_no_build=1", "uv_no_build=true", "uv_no_build=yes", "uv_no_build=on", "uv_no_build=\"1", "uv_no_build=\"true", "uv_no_build=\"yes", "uv_no_build=\"on", "uv_no_build='1", "uv_no_build='true", "uv_no_build='yes", "uv_no_build='on", "poetry_installer_only_binary=:all:", "poetry_installer_only_binary=true", "poetry_installer_only_binary=\":all:", "poetry_installer_only_binary=\"true", "poetry_installer_only_binary=':all:", "poetry_installer_only_binary='true", "only-binary"}, fold: true},
 	"\\bPIP_TRUSTED_HOST\\s*=\\s*[\"']?[^\\s\"']": {anyOf: []string{"PIP_TRUSTED_HOST"}},
+	"\\b[A-Za-z][A-Za-z0-9+.\\-]*://(?:[^/\\s\"'@?#]*@)?(\\[[^\\]\\s]*\\]|[^/\\s\"'?#:]+)[^\\s\"'?#]*\\?([^\\s\"'#]+)": {anyOf: []string{"://"}},
 	"\\b\\S+-\\d":                          {anyOf: []string{"-"}},
 	"\\b\\S+=\\d":                          {anyOf: []string{"="}},
 	"\\banchore-cli\\b":                    {anyOf: []string{"anchore-cli"}},
