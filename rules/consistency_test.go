@@ -95,6 +95,14 @@ func checkDocSections(t *testing.T, id string) {
 	}
 }
 
+// fixtureContext places the fixtures and doc examples of a rule that reads a
+// file's place in its pipeline where the rule applies: one file alone has no
+// parent.
+var fixtureContext = map[string]func(*parser.Document){
+	// GL098 reads a child pipeline a merge request pipeline starts (#1586).
+	"GL098": func(d *parser.Document) { d.Child, d.MergeRequestParent = true, true },
+}
+
 func checkFixtureFires(t *testing.T, id string) {
 	t.Helper()
 	prefix := strings.ToLower(id) + "-"
@@ -123,6 +131,9 @@ func checkFixtureFires(t *testing.T, id string) {
 		if parseErr != nil {
 			t.Errorf("fixture %s failed to parse: %v", filepath.Base(path), parseErr)
 			continue
+		}
+		if place := fixtureContext[id]; place != nil {
+			place(doc)
 		}
 		for _, r := range All() {
 			if r.ID() == rule.ID() {

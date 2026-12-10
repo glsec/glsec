@@ -125,6 +125,7 @@ Gates bypassed, runners untrusted, or downstream pipelines outside access contro
 | [GL089](rules/GL089.md) | `warn`  | Renovate runs with autodiscovery and no filter — the bot works on every project its token can reach |
 | [GL091](rules/GL091.md) | `warn`  | `rules:if` grants on a spoofable identity — `$CI_COMMIT_AUTHOR`, `$GITLAB_USER_NAME` or `$CI_COMMIT_USER_LOGIN` matched with `==`/`=~` |
 | [GL092](rules/GL092.md) | `info`  | Publish job with a PyPI or npm trusted-publishing OIDC token (`id_tokens:` audience `pypi` or `npm:registry.npmjs.org`) and no `environment:` |
+| [GL098](rules/GL098.md) | `warn`/`info` | `$CI_PIPELINE_SOURCE == "merge_request_event"` in a child pipeline a merge request pipeline starts — never true there (the source is `parent_pipeline`); `warn` when a `when: never` exclusion therefore excludes nothing |
 
 ---
 

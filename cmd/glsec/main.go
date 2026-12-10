@@ -553,6 +553,7 @@ func scanRoot(file string, opt scanOptions) (findings []finding.Finding, suppres
 		allDocs = files.collect(doc, false)
 		files.resolveParentLocks()
 		files.resolveParentProtection()
+		files.resolveMergeRequestParents()
 		files.flushFailures()
 	} else if len(parser.LocalIncludePaths(doc.Root)) > 0 || len(parser.ChildPipelinePaths(doc.Root)) > 0 {
 		_, _ = fmt.Fprintf(opt.stderr, "note: %s: local includes and child pipelines are not read; name the file with --stdin-filename to resolve them\n", file)
@@ -1264,6 +1265,58 @@ func (p *pipelineFiles) resolveParentProtection() {
 			if all {
 				doc.RestrictedByInclude = true
 				changed = true
+			}
+		}
+	}
+}
+
+// resolveMergeRequestParents marks the child pipelines that a trigger job can
+// start from a merge request pipeline, and the files they include (#1586):
+// there $CI_PIPELINE_SOURCE is parent_pipeline, though a rule may expect
+// merge_request_event. A child started from another child takes that one's
+// mark. A file the root pipeline also uses is left unmarked, since there the
+// pipeline source is its own.
+func (p *pipelineFiles) resolveMergeRequestParents() {
+	outside := map[string]bool{}
+	for pipeline, members := range p.members {
+		if pipeline.Child {
+			continue
+		}
+		for abs := range members {
+			outside[abs] = true
+		}
+	}
+	runsInMR := func(t triggerEdge) bool {
+		if t.parent == nil || t.from == nil || t.from.Root == nil || t.job == nil {
+			return false
+		}
+		if t.parent.Child {
+			return t.parent.MergeRequestParent
+		}
+		return rules.TriggerCanRunInMR(t.parent.Root, t.from.Root, t.job)
+	}
+	for changed := true; changed; {
+		changed = false
+		for abs, child := range p.childDocs {
+			if child.MergeRequestParent || outside[abs] {
+				continue
+			}
+			for _, t := range p.triggers[abs] {
+				if runsInMR(t) {
+					child.MergeRequestParent = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
+	for _, child := range p.childDocs {
+		if !child.MergeRequestParent {
+			continue
+		}
+		for abs, m := range p.members[child] {
+			if m != nil && !outside[abs] {
+				m.MergeRequestParent = true
 			}
 		}
 	}

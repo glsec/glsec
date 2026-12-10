@@ -1,0 +1,15 @@
+# A child pipeline file: the parent starts it with
+#   trigger:
+#     include: frontend/.gitlab-ci.yml
+# from merge request pipelines too.
+sast:
+  script: ./scan.sh
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+deploy:
+  script: ./deploy.sh
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH

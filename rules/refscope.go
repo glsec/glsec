@@ -1058,3 +1058,145 @@ func refNameGateOpen(expr string) bool {
 	}
 	return false
 }
+
+// TriggerCanRunInMR reports whether a trigger job can start its child
+// pipeline from a merge request pipeline (#1586). pipeline is the root file,
+// whose workflow:rules decide whether merge request pipelines run; doc is the
+// file the job is in. Rules glsec can't read count as able to.
+func TriggerCanRunInMR(pipeline, doc, job *yaml.Node) bool {
+	mapping := parser.Unwrap(pipeline)
+	if !newRefScope(mapping).mrPipelines || workflowExcludesMR(mapping) {
+		return false
+	}
+	eff := NewInheritance(doc).Effective(job)
+	if only := parser.FindKey(eff, "only"); only != nil && !isNullNode(only) {
+		return onlyAdmitsMR(only)
+	}
+	// A job without an if: for merge requests joins a merge request
+	// pipeline only when one runs: the workflow admits them, or another job
+	// asks for one.
+	mrPipelineRuns := func() bool {
+		if workflowRestrictsSource(mapping) {
+			return workflowAdmitsMR(mapping)
+		}
+		runs := false
+		for _, root := range []*yaml.Node{pipeline, doc} {
+			parser.EachJob(root, func(_, j *yaml.Node) {
+				runs = runs || jobAdmitsMR(j)
+			})
+		}
+		return runs
+	}
+	rules := parser.FindKey(eff, "rules")
+	if rules == nil {
+		if except := parser.FindKey(eff, "except"); except != nil && !isNullNode(except) {
+			return false
+		}
+		return workflowRestrictsSource(mapping) && workflowAdmitsMR(mapping)
+	}
+	if rules.Kind != yaml.SequenceNode || parser.IsReference(rules) {
+		return true
+	}
+	for _, item := range rules.Content {
+		if item.Kind != yaml.MappingNode || parser.IsReference(item) {
+			return true
+		}
+		ifNode := parser.FindKey(item, "if")
+		if ifNode == nil {
+			return !ruleExcludes(item) && mrPipelineRuns()
+		}
+		if ifNode.Kind != yaml.ScalarNode {
+			return true
+		}
+		expr := ifNode.Value
+		if ruleExcludes(item) {
+			if mrSourceRe.MatchString(trimOuterParens(strings.TrimSpace(expr))) {
+				return false
+			}
+			continue
+		}
+		if ifAdmitsMR(expr) || ifRequiresMR(expr) {
+			return true
+		}
+		if !outsideMRPipelines(expr) && mrPipelineRuns() {
+			return true
+		}
+	}
+	return false
+}
+
+// outsideMRPipelines reports whether a rules:if expression is false in every
+// merge request pipeline: each || alternative tests $CI_COMMIT_BRANCH or
+// $CI_COMMIT_TAG for a value, which merge request pipelines don't set, or
+// requires a pipeline source other than merge_request_event.
+func outsideMRPipelines(expr string) bool {
+	alts := splitTopLevel(trimOuterParens(strings.TrimSpace(expr)), "||")
+	if alts == nil {
+		return false
+	}
+	for _, alt := range alts {
+		out := false
+		for _, op := range splitTopLevel(trimOuterParens(alt), "&&") {
+			op = trimOuterParens(strings.TrimSpace(op))
+			if m := ciVarTestRe.FindStringSubmatch(op); m != nil {
+				switch {
+				case (m[1] == "CI_COMMIT_BRANCH" || m[1] == "CI_COMMIT_TAG") && (m[2] == "" || m[2] == "==" && m[3] != "null" || m[2] == "=~"):
+					out = true
+				case m[1] == "CI_PIPELINE_SOURCE" && (m[2] == "==" || m[2] == "=~") && !sourceMatches(m[2], m[3], "merge_request_event"):
+					out = true
+				}
+			}
+		}
+		if !out {
+			return false
+		}
+	}
+	return true
+}
+
+// sourceMatches reports whether a == or =~ test of $CI_PIPELINE_SOURCE with
+// operand is true for the pipeline source value; a regex glsec can't compile
+// counts as matching.
+func sourceMatches(op, operand, value string) bool {
+	if op == "==" {
+		return strings.Trim(operand, `"'`) == value
+	}
+	return operandMatches(op, operand, value)
+}
+
+// workflowExcludesMR reports whether workflow:rules keep every merge request
+// pipeline out: an if: $CI_PIPELINE_SOURCE == "merge_request_event" with
+// when: never comes before any entry a merge request pipeline can match.
+func workflowExcludesMR(mapping *yaml.Node) bool {
+	wf := parser.FindKey(mapping, "workflow")
+	if wf == nil {
+		return false
+	}
+	rules := parser.FindKey(wf, "rules")
+	if rules == nil || rules.Kind != yaml.SequenceNode {
+		return false
+	}
+	for _, item := range rules.Content {
+		if item.Kind != yaml.MappingNode || parser.IsReference(item) {
+			return false
+		}
+		ifNode := parser.FindKey(item, "if")
+		if ifNode == nil || ifNode.Kind != yaml.ScalarNode {
+			if !ruleExcludes(item) {
+				return false
+			}
+			continue
+		}
+		expr := trimOuterParens(strings.TrimSpace(ifNode.Value))
+		if ruleExcludes(item) {
+			if mrSourceRe.MatchString(expr) {
+				return true
+			}
+			continue
+		}
+		if !outsideMRPipelines(expr) {
+			return false
+		}
+	}
+	return false
+}

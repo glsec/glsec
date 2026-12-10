@@ -102,6 +102,7 @@ var cweIDs = map[string]string{
 	"GL095": "CWE-522",
 	"GL096": "CWE-506",
 	"GL097": "CWE-522",
+	"GL098": "CWE-570",
 }
 
 // cweNames maps CWE IDs to their short names.
@@ -134,6 +135,7 @@ var cweNames = map[string]string{
 	"CWE-1427": "Improper Neutralization of Input Used for LLM Prompting",
 	"CWE-710":  "Improper Adherence to Coding Standards",
 	"CWE-561":  "Dead Code",
+	"CWE-570":  "Expression is Always False",
 }
 
 // CWEID returns the CWE identifier for a rule, e.g. "CWE-798".
