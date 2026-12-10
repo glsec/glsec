@@ -268,3 +268,14 @@ func TestGL075_DotSegmentsNeverAllowed(t *testing.T) {
 		t.Errorf("expected no finding for a dotted project name, got %d", len(f))
 	}
 }
+
+// The message does not repeat a credential from the URL (#1603).
+func TestGL075_RemoteMessageMasksCredential(t *testing.T) {
+	f := findings075(t, `
+include:
+  - remote: https://untrusted.acme.io/raw?ref=main&private_token=FjCQx8k2L9q0W7e6R5t4
+`, []string{"gitlab.com"})
+	if len(f) != 1 || strings.Contains(f[0].Message, "FjCQx8k2") || !strings.Contains(f[0].Message, "private_token=***") {
+		t.Fatalf("expected one finding with the token masked, got %v", f)
+	}
+}

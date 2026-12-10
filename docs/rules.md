@@ -17,7 +17,7 @@ Secrets hardcoded, leaked through logs, or forwarded to unintended consumers.
 | [GL004](rules/GL004.md) | `warn`  | `CI_JOB_TOKEN` forwarded to a non-GitLab host |
 | [GL006](rules/GL006.md) | `error` | Hardcoded secret in `variables:` block |
 | [GL066](rules/GL066.md) | `error` | Inline registry credentials in `DOCKER_AUTH_CONFIG` instead of a masked CI/CD variable |
-| [GL036](rules/GL036.md) | `warn`  | Connection string with embedded credentials (`scheme://user:pass@host`) in `variables:` block |
+| [GL036](rules/GL036.md) | `error`/`warn` | Connection string with embedded credentials (`scheme://user:pass@host`) or a credential in a URL query parameter (`?token=…`) in `variables:` block |
 | [GL010](rules/GL010.md) | `warn`  | `trigger: forward: pipeline_variables: true` leaks secrets to downstream pipeline (GitLab ≥ 14.9) |
 | [GL037](rules/GL037.md) | `warn`  | `trigger:` job without `inherit: variables: false` — top-level secrets implicitly forwarded to downstream |
 | [GL014](rules/GL014.md) | `warn`  | Environment dumped into a `dotenv` report or an uploaded artifact — every variable, masked secrets and `CI_JOB_TOKEN` included |
@@ -46,7 +46,7 @@ Mutable references that allow silent substitution of images, templates, or packa
 | ID | Severity | Description |
 |----|----------|-------------|
 | [GL001](rules/GL001.md) | `error`/`warn` | Mutable image tag (`latest`, no tag); version-less variants as `warn`; optionally require image digests with `require_image_digest` |
-| [GL003](rules/GL003.md) | `error`/`warn` | Remote `include:` with mutable or missing `ref`; optionally require a full commit SHA on project includes with `require_include_sha` |
+| [GL003](rules/GL003.md) | `error`/`warn` | Remote `include:` with mutable or missing `ref`, or with a credential in its URL (`&private_token=…`); optionally require a full commit SHA on project includes with `require_include_sha` |
 | [GL011](rules/GL011.md) | `error` | Download-and-execute pattern in script (`curl \| bash`, `wget \| sh`) |
 | [GL016](rules/GL016.md) | varies  | Insecure transport — HTTP or `git://` (`include:remote`, scripts, variables) |
 | [GL022](rules/GL022.md) | `warn`  | Package manager install or fetch-and-run launcher (`npx -y`, `dlx`, `uvx`) without version pin, or explicit update-to-latest in CI |

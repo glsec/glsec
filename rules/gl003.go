@@ -59,22 +59,35 @@ func checkIncludeItem(node *yaml.Node, file string, requireSHA bool) []finding.F
 	}
 
 	if remote := parser.FindKey(node, "remote"); remote != nil {
+		var findings []finding.Finding
+		// GitLab fetches the URL on every pipeline creation; a token in it
+		// is committed to the repository like any other literal (#1603).
+		if param, _, ok := queryCredential(remote.Value, nil); ok {
+			findings = append(findings, finding.Finding{
+				RuleID:   "GL003",
+				Severity: finding.Error,
+				Message:  fmt.Sprintf("remote include %q carries a hardcoded credential in the query parameter %q — anyone who can read the repository can use it; include the file with include: project: and a pinned ref, which uses the pipeline's own access", redactURLCredentials(remote.Value), param),
+				File:     file,
+				Line:     remote.Line,
+				Col:      remote.Column,
+			})
+		}
 		// GitLab refuses the include when the fetched content does not match
 		// the hash, so integrity: pins the content.
 		if integrity := parser.FindKey(node, "integrity"); integrity != nil && integrityPattern.MatchString(integrity.Value) {
-			return nil
+			return findings
 		}
 		if commitPinnedRawURL(remote.Value) {
-			return nil
+			return findings
 		}
-		return []finding.Finding{{
+		return append(findings, finding.Finding{
 			RuleID:   "GL003",
 			Severity: finding.Error,
-			Message:  fmt.Sprintf("remote include %q — URL content is mutable and unverified; pin it with integrity: sha256-<base64 hash> or use a project include with a pinned ref", remote.Value),
+			Message:  fmt.Sprintf("remote include %q — URL content is mutable and unverified; pin it with integrity: sha256-<base64 hash> or use a project include with a pinned ref", redactURLCredentials(remote.Value)),
 			File:     file,
 			Line:     remote.Line,
 			Col:      remote.Column,
-		}}
+		})
 	}
 
 	if component := parser.FindKey(node, "component"); component != nil {
