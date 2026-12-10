@@ -648,3 +648,47 @@ deploy:
 		t.Errorf("inherited rules: got %v, want one finding in job deploy at line 3", f)
 	}
 }
+
+// A ref-name comparison is open to a fork merge request whose branch has the
+// same name, when MR pipelines can run (#1584).
+func TestGL013_RefNameGate(t *testing.T) {
+	const mrWorkflow = "workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n    - if: $CI_COMMIT_BRANCH\n"
+	const branchWorkflow = "workflow:\n  rules:\n    - if: $CI_COMMIT_BRANCH\n    - if: $CI_COMMIT_TAG\n"
+	for _, tc := range []struct {
+		workflow, rules string
+		want            bool
+	}{
+		{mrWorkflow, `- if: $CI_COMMIT_REF_NAME == "main"`, true},
+		{mrWorkflow, `- if: '$CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH'`, true},
+		{mrWorkflow, `- if: $CI_DEFAULT_BRANCH == $CI_COMMIT_REF_NAME`, true},
+		{mrWorkflow, `- if: $CI_COMMIT_REF_SLUG == "main"`, true},
+		{mrWorkflow, `- if: '"main" == $CI_COMMIT_REF_NAME'`, true},
+		{mrWorkflow, `- if: $CI_COMMIT_REF_NAME == "main" && $CI_PIPELINE_SOURCE != "schedule"`, true},
+		{mrWorkflow, `- if: $CI_COMMIT_REF_NAME == "staging" || $CI_COMMIT_REF_NAME == "main"`, true},
+		{"", `- if: $CI_COMMIT_REF_NAME == "main"`, true},
+
+		{mrWorkflow, `- if: $CI_COMMIT_BRANCH == "main"`, false},
+		{mrWorkflow, `- if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH`, false},
+		{mrWorkflow, `- if: $CI_COMMIT_REF_NAME == "main" && $CI_COMMIT_REF_PROTECTED == "true"`, false},
+		{mrWorkflow, `- if: $CI_COMMIT_REF_NAME == "main" && $CI_PIPELINE_SOURCE != "merge_request_event"`, false},
+		{mrWorkflow, `- if: $CI_COMMIT_REF_NAME == "main" && $CI_PIPELINE_SOURCE == "push"`, false},
+		{mrWorkflow, `- if: $CI_COMMIT_REF_NAME == "main" && $CI_COMMIT_BRANCH`, false},
+		{mrWorkflow, `- if: $CI_COMMIT_REF_NAME == "main" && $CI_COMMIT_TAG`, false},
+		{mrWorkflow, `- if: $CI_COMMIT_REF_NAME == "main" && $DEPLOY_ENABLED == "true"`, false},
+		{mrWorkflow, "- if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n      when: never\n    - if: $CI_COMMIT_REF_NAME == \"main\"", false},
+		{branchWorkflow, `- if: $CI_COMMIT_REF_NAME == "main"`, false},
+	} {
+		t.Run(tc.workflow+tc.rules, func(t *testing.T) {
+			f := findings013(t, tc.workflow+"deploy:\n  stage: deploy\n  environment: production\n  script: [./deploy.sh]\n  rules:\n    "+tc.rules+"\n")
+			if !tc.want {
+				if len(f) != 0 {
+					t.Fatalf("expected no finding, got %v", f)
+				}
+				return
+			}
+			if len(f) != 1 || f[0].Severity != finding.Info || !strings.Contains(f[0].Message, "fork merge request") {
+				t.Fatalf("expected one info finding about fork merge requests, got %v", f)
+			}
+		})
+	}
+}

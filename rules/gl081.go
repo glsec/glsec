@@ -104,7 +104,11 @@ func (r *gl081) check(doc *yaml.Node, file string, ctx docContext) []finding.Fin
 		// on any branch: GitLab runs the job by the first entry that matches
 		// (#1491).
 		if entry, why := scope.openEntry(parser.FindKey(job, "rules")); entry != nil {
-			findings = append(findings, r.finding(name, job, file, cred, gl081ReasonOpenEntry, why))
+			reason := gl081ReasonOpenEntry
+			if isRefNameGate(why) {
+				reason = gl081ReasonRefName
+			}
+			findings = append(findings, r.finding(name, job, file, cred, reason, why))
 		}
 	})
 	return findings
@@ -143,6 +147,9 @@ const (
 	// gl081ReasonOpenEntry: a rules: entry that runs the job matches on any
 	// branch; the finding carries which entry and why.
 	gl081ReasonOpenEntry
+	// gl081ReasonRefName: the open entry compares the ref name, which a fork
+	// merge request's branch can match (#1584).
+	gl081ReasonRefName
 )
 
 func (r *gl081) finding(name, job *yaml.Node, file string, cred gl081Credential, reason gl081Reason, entry string) finding.Finding {
@@ -153,6 +160,9 @@ func (r *gl081) finding(name, job *yaml.Node, file string, cred gl081Credential,
 		File:     file,
 		Line:     name.Line,
 		Col:      name.Column,
+	}
+	if reason == gl081ReasonRefName {
+		f.Severity = finding.Info
 	}
 	if cred == credIdentity {
 		f.Message = gl081IdentityMessage(name.Value, reason, entry)
@@ -223,6 +233,12 @@ func tokenList(names []string) string {
 }
 
 func gl081IdentityMessage(job string, reason gl081Reason, entry string) string {
+	if reason == gl081ReasonRefName {
+		return fmt.Sprintf(
+			"job %q gets Google Cloud credentials through identity:, but its rules: entry %s — a maintainer who runs a fork merge request's pipeline in this project gives them to the fork's code; compare $CI_COMMIT_BRANCH, which merge request pipelines don't set, and add the attribute condition assertion.ref_protected == \"true\" to the workload identity provider",
+			job, entry,
+		)
+	}
 	if reason == gl081ReasonOpenEntry {
 		return fmt.Sprintf(
 			"job %q gets Google Cloud credentials through identity:, but its rules: entry %s — any branch can use them; restrict every rules: entry that runs the job to protected refs and add the attribute condition assertion.ref_protected == \"true\" to the workload identity provider",
@@ -242,6 +258,12 @@ func gl081IdentityMessage(job string, reason gl081Reason, entry string) string {
 }
 
 func gl081TokenMessage(job string, tokens []string, reason gl081Reason, entry string) string {
+	if reason == gl081ReasonRefName {
+		return fmt.Sprintf(
+			"job %q issues OIDC %s (id_tokens:), but its rules: entry %s — a maintainer who runs a fork merge request's pipeline in this project mints a cloud-federating token for the fork's code; compare $CI_COMMIT_BRANCH, which merge request pipelines don't set, and condition the cloud trust policy on the ref_protected claim",
+			job, tokenList(tokens), entry,
+		)
+	}
 	if reason == gl081ReasonOpenEntry {
 		return fmt.Sprintf(
 			"job %q issues OIDC %s (id_tokens:), but its rules: entry %s — any branch can mint a cloud-federating token; restrict every rules: entry that runs the job to protected refs and condition the cloud trust policy on the ref_protected claim",
@@ -265,7 +287,7 @@ func gl081RestrictedMessage(job string, tokens []string, reason gl081Reason, ent
 	switch reason {
 	case gl081ReasonAdmits:
 		where = "and its guard admits merge_request_event"
-	case gl081ReasonOpenEntry:
+	case gl081ReasonOpenEntry, gl081ReasonRefName:
 		where = "and its rules: entry " + entry
 	}
 	it := "it"

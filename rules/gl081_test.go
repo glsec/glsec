@@ -368,3 +368,36 @@ deploy:
 		t.Errorf("expected one id_tokens: finding, got %v", f)
 	}
 }
+
+func TestGL081_RefNameGate(t *testing.T) {
+	f := findings081(t, `
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+deploy:
+  id_tokens:
+    AWS_ID_TOKEN:
+      aud: https://sts.amazonaws.com
+  rules:
+    - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH
+  script:
+    - ./deploy.sh
+`)
+	if len(f) != 1 || f[0].Severity != finding.Info || !strings.Contains(f[0].Message, "fork merge request") {
+		t.Fatalf("expected one info finding about fork merge requests, got %v", f)
+	}
+	f = findings081(t, `
+deploy:
+  id_tokens:
+    AWS_ID_TOKEN:
+      aud: https://sts.amazonaws.com
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - ./deploy.sh
+`)
+	if len(f) != 0 {
+		t.Fatalf("expected no finding for $CI_COMMIT_BRANCH, got %v", f)
+	}
+}

@@ -110,6 +110,7 @@ func unrestrictedRuleEntry(rules *yaml.Node, mrPipelines, withoutIfOnly, childOp
 	if rules == nil || rules.Kind != yaml.SequenceNode || parser.IsReference(rules) {
 		return nil, ""
 	}
+	mrExcluded := false
 	for _, item := range rules.Content {
 		if parser.IsReference(item) || item.Kind != yaml.MappingNode {
 			return nil, ""
@@ -119,6 +120,9 @@ func unrestrictedRuleEntry(rules *yaml.Node, mrPipelines, withoutIfOnly, childOp
 			return nil, ""
 		}
 		if ruleExcludes(item) {
+			if ifNode != nil && ifAdmitsMR(ifNode.Value) {
+				mrExcluded = true
+			}
 			// The narrow form only reports an entry without if: when nothing
 			// before it can keep a ref out: an exclusion glsec can't read,
 			// such as one on the pipeline source, may be what limits the
@@ -145,6 +149,9 @@ func unrestrictedRuleEntry(rules *yaml.Node, mrPipelines, withoutIfOnly, childOp
 			return item, fmt.Sprintf("if: %s only checks that a branch is set", ifNode.Value)
 		case mrPipelines && ifAdmitsMR(expr) && !ifRestrictsToProtected(expr):
 			return item, fmt.Sprintf("if: %s admits merge request pipelines, which deploy the MR's source commit before anyone merged it", ifNode.Value)
+		}
+		if mrPipelines && !mrExcluded && refNameGateOpen(expr) {
+			return item, fmt.Sprintf("if: %s %s", ifNode.Value, refNameGateWhy)
 		}
 		if why := openOnAnyBranch(expr, mrPipelines); why != "" {
 			return item, fmt.Sprintf("if: %s %s", ifNode.Value, why)
@@ -1007,4 +1014,47 @@ func RunsOnProtectedRefsOnlyAcross(doc, job *yaml.Node, docs []*yaml.Node) bool 
 	newRules := &yaml.Node{Kind: yaml.SequenceNode, Content: items}
 	job2 := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{{Kind: yaml.ScalarNode, Value: "rules"}, newRules}}
 	return jobProtectedOnly(job2)
+}
+
+const refNameGateWhy = "compares the ref name, which in a merge request pipeline is the source branch: a fork's branch can have the same name"
+
+// isRefNameGate reports an openEntry reason that is a ref-name comparison
+// (#1584): open only when a maintainer runs a fork merge request's pipeline
+// in the project, so the rules report it one severity lower.
+func isRefNameGate(why string) bool { return strings.HasSuffix(why, refNameGateWhy) }
+
+// refNameGateRe matches a comparison of the ref name or slug with a literal
+// or the default branch, in either operand order.
+var refNameGateRe = mustCompilePrefiltered(`^(?:\$\{?CI_COMMIT_REF_(?:NAME|SLUG)\}?\s*==\s*(?:"[^"]+"|'[^']+'|\$\{?CI_DEFAULT_BRANCH\}?)|(?:"[^"]+"|'[^']+'|\$\{?CI_DEFAULT_BRANCH\}?)\s*==\s*\$\{?CI_COMMIT_REF_(?:NAME|SLUG)\}?)$`)
+
+// refNameGateOpen reports an if: whose only branch restriction in some ||
+// alternative compares $CI_COMMIT_REF_NAME or $CI_COMMIT_REF_SLUG with a name
+// (#1584). In a merge request pipeline the ref name is the source branch, and
+// a fork's branch can be named main; a parent project member who runs the
+// fork's pipeline in the parent runs the job with the parent's variables.
+// $CI_COMMIT_BRANCH is unset in merge request pipelines and has no such gap.
+// An alternative with any other operand, except a pipeline source test that
+// still admits merge request pipelines, is left alone.
+func refNameGateOpen(expr string) bool {
+	alts := splitTopLevel(expr, "||")
+	for _, alt := range alts {
+		gate, open := false, true
+		for _, op := range splitTopLevel(trimOuterParens(strings.TrimSpace(alt)), "&&") {
+			op = trimOuterParens(strings.TrimSpace(op))
+			switch {
+			case refNameGateRe.MatchString(op):
+				gate = true
+			case mrSourceRe.MatchString(op):
+			default:
+				m := ciVarTestRe.FindStringSubmatch(op)
+				if m == nil || m[1] != "CI_PIPELINE_SOURCE" || (m[2] != "!=" && m[2] != "!~") || operandMatches(m[2], m[3], "merge_request_event") {
+					open = false
+				}
+			}
+		}
+		if gate && open {
+			return true
+		}
+	}
+	return false
 }

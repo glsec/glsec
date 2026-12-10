@@ -90,11 +90,15 @@ func (r *gl013) check(doc *yaml.Node, file string, ctx docContext) []finding.Fin
 		if open != nil {
 			// As for MR-only deploys, staging is often a preview per branch.
 			if isProductionOnly(envName, tier) && deploysToEnvironment(envNode) {
+				sev, msg := finding.Warn, gl013OpenRuleMessage(name.Value, envName, tier, openWhy)
+				if isRefNameGate(openWhy) {
+					sev, msg = finding.Info, gl013RefNameMessage(name.Value, envName, tier, openWhy)
+				}
 				findings = append(findings, finding.Finding{
 					RuleID:   "GL013",
-					Severity: finding.Warn,
+					Severity: sev,
 					Job:      name.Value,
-					Message:  gl013OpenRuleMessage(name.Value, envName, tier, openWhy),
+					Message:  msg,
 					File:     file,
 					Line:     open.Line,
 					Col:      open.Column,
@@ -206,6 +210,19 @@ func gl013OpenRuleMessage(job, envName, tier, why string) string {
 	}
 	return fmt.Sprintf(
 		"job %q deploys to %s, but its rules: entry %s — any branch can run this deployment; restrict every rules: entry that runs the job to the protected branch ($CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH) or to tags, or exclude unprotected refs first (- if: $CI_COMMIT_REF_PROTECTED != \"true\" with when: never)",
+		job, target, why,
+	)
+}
+
+// gl013RefNameMessage is gl013OpenRuleMessage for a ref-name comparison
+// (#1584).
+func gl013RefNameMessage(job, envName, tier, why string) string {
+	target := fmt.Sprintf("%q", envName)
+	if envName == "" {
+		target = "deployment_tier: " + tier
+	}
+	return fmt.Sprintf(
+		"job %q deploys to %s, but its rules: entry %s — a maintainer who runs a fork merge request's pipeline in this project runs the deployment with the fork's code and the project's unprotected variables; compare $CI_COMMIT_BRANCH, which merge request pipelines don't set, or also require $CI_COMMIT_REF_PROTECTED == \"true\"",
 		job, target, why,
 	)
 }
