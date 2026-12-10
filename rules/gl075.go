@@ -76,7 +76,7 @@ func (r *gl075) flagIfDisallowed(node *yaml.Node, file, host, normalized, msgFmt
 	if registryAllowed(host, normalized, r.allowedSources) {
 		return nil
 	}
-	return gl075Finding(node, file, fmt.Sprintf(msgFmt, node.Value))
+	return gl075Finding(node, file, fmt.Sprintf(msgFmt, redactURLCredentials(node.Value)))
 }
 
 // flagServerRelative checks a component on the scanning instance

@@ -432,6 +432,27 @@ func queryCredential(line string, aliases map[string]bool) (string, int, bool) {
 	return "", 0, false
 }
 
+// urlUserinfoPasswordRe matches the password of a URL's userinfo.
+var urlUserinfoPasswordRe = mustCompilePrefiltered(`(://[^/\s"'@:]*:)([^$/\s"'@][^/\s"'@]*)@`)
+
+// redactURLCredentials replaces the literal values of credential query
+// parameters and a literal userinfo password in s with ***, so a finding
+// message doesn't spread the secret it reports into job logs and reports.
+func redactURLCredentials(s string) string {
+	s = urlUserinfoPasswordRe.ReplaceAllString(s, "${1}***@")
+	return queryURLRe.ReplaceAllStringFunc(s, func(u string) string {
+		q := strings.Index(u, "?")
+		pairs := strings.Split(u[q+1:], "&")
+		for i, pair := range pairs {
+			name, v, ok := strings.Cut(pair, "=")
+			if ok && v != "" && queryCredentialParams[strings.ToLower(name)] && !strings.ContainsAny(v, "${}<>") && !looksLikePlaceholder(v) {
+				pairs[i] = name + "=***"
+			}
+		}
+		return u[:q+1] + strings.Join(pairs, "&")
+	})
+}
+
 func exemptQueryHost(host string, aliases map[string]bool) bool {
 	host = normalizeHost(host)
 	if localHosts[host] || aliases[host] {

@@ -4,6 +4,7 @@
 package rules
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/glsec/glsec/internal/finding"
@@ -251,6 +252,60 @@ func TestCommitPinnedRawURL(t *testing.T) {
 	} {
 		if got := commitPinnedRawURL(tc.url); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.url, got, tc.want)
+		}
+	}
+}
+
+// A remote include URL with a literal credential is reported, and no GL003
+// message repeats the credential (#1603).
+func TestGL003_RemoteIncludeCredential(t *testing.T) {
+	const tok = "FjCQx8k2L9q0W7e6R5t4"
+	f := findings003(t, `
+include: 'https://gitlab.acme.io/api/v4/projects/1/repository/files/ci%2Fcommon.yml/raw?ref=master&private_token=`+tok+`&dummy.yml'
+`)
+	if len(f) != 2 {
+		t.Fatalf("expected a credential and an unpinned finding, got %v", f)
+	}
+	if !strings.Contains(f[0].Message, `query parameter "private_token"`) || f[0].Severity != finding.Error {
+		t.Errorf("expected the credential finding first, got %v", f[0])
+	}
+	for _, x := range f {
+		if strings.Contains(x.Message, tok) || !strings.Contains(x.Message, "private_token=***") {
+			t.Errorf("message must mask the token: %s", x.Message)
+		}
+	}
+
+	pinned := findings003(t, `
+include:
+  - remote: 'https://gitlab.acme.io/api/v4/projects/1/repository/files/ci.yml/raw?ref=0123456789abcdef0123456789abcdef01234567&private_token=`+tok+`'
+`)
+	if len(pinned) != 1 || !strings.Contains(pinned[0].Message, "hardcoded credential") {
+		t.Errorf("a SHA-pinned URL still carries the credential, got %v", pinned)
+	}
+
+	for _, src := range []string{
+		"include:\n  - remote: 'https://gitlab.acme.io/raw?ref=main&private_token=$GITLAB_TOKEN'\n",
+		"include:\n  - remote: 'https://gitlab.acme.io/raw?ref=main&private_token=<token>'\n",
+		"include:\n  - remote: 'https://gitlab.acme.io/templates/ci.yml'\n",
+	} {
+		for _, x := range findings003(t, src) {
+			if strings.Contains(x.Message, "hardcoded credential") {
+				t.Errorf("%q: unexpected credential finding %v", src, x)
+			}
+		}
+	}
+}
+
+func TestRedactURLCredentials(t *testing.T) {
+	for in, want := range map[string]string{ //nolint:gosec // G101: fake credentials to test redaction
+		"https://h.acme.io/raw?ref=main&private_token=abc123def456&x=1": "https://h.acme.io/raw?ref=main&private_token=***&x=1",
+		"https://h.acme.io/raw?Token=abc&key=$KEY":                      "https://h.acme.io/raw?Token=***&key=$KEY",
+		"https://ci:s3cr3tPass@h.acme.io/ci.yml":                        "https://ci:***@h.acme.io/ci.yml",
+		"https://ci:${PASS}@h.acme.io/ci.yml?projectKey=a":              "https://ci:${PASS}@h.acme.io/ci.yml?projectKey=a",
+		"https://h.acme.io/ci.yml":                                      "https://h.acme.io/ci.yml",
+	} {
+		if got := redactURLCredentials(in); got != want {
+			t.Errorf("redactURLCredentials(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
