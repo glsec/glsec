@@ -341,6 +341,30 @@ func TestGL038_CurlAuthAndAssignments(t *testing.T) {
 		{`export TEST_SECRET=test_secret_value`, ""},
 		{`APP_SECRET_KEY=Local-only-ci-instance-secret! ./run`, ""},
 		{`export API_TOKEN=1-a8f3k2l9q0w7e6r5t4y3u2i1o0p9`, "export"},
+
+		{`curl -s "https://forge.acme.io/servers/1/sites/2/deploy/http?token=yj4fK2l9q0w7e6r5t4y3u2i1o0p9a8s7d6f5g4h3"`, "query parameter"},
+		{`curl -X POST "https://jenkins.acme.net/job/app/buildWithParameters?token=11603f2e1d0c9b8a7f6e5d4c3b2a1f0e"`, "query parameter"},
+		{`curl -s "https://gitlab.acme.io/api/v4/projects/1/repository/files/ci.yml/raw?ref=main&private_token=FjCQx8k2L9q0W7e6R5t4" -o ci.yml`, "query parameter"},
+		{`curl https://api.render.com/deploy/srv-abc123?key=9xQ2U_ue88g`, "query parameter"},
+		{`wget -qO- "https://hooks.acme.io/run?Access_Token=a8f3k2l9q0w7e6r5"`, "query parameter"},
+		{`psql "postgres://app@db.acme.io:5432/app?sslmode=require&password=S3cr3tPassw0rd"`, "query parameter"},
+		{`curl "https://forge.acme.io/deploy?token=$FORGE_TOKEN"`, ""},
+		{`curl "https://gitlab.acme.io/api/v4/projects/1?private_token=${GITLAB_TOKEN}"`, ""},
+		{`curl "https://gitlab.acme.io/api/v4/jobs?token=$CI_JOB_TOKEN"`, ""},
+		{`curl "https://maps.acme.io/api?key=YOUR_API_KEY"`, ""},
+		{`curl "https://api.acme.io/hook?token=<token>"`, ""},
+		{`curl "https://api.acme.io/hook?token=xxx"`, ""},
+		{`curl "https://api.acme.io/hook?token=changeme"`, ""},
+		{`curl "https://gitlab.acme.io/raw?private_token={GITLAB_KEY}"`, ""},
+		{`curl "https://api.acme.io/items?page_token=a8f3k2l9q0w7e6r5t4"`, ""},
+		{`curl "https://api.acme.io/items?pageToken=a8f3k2l9q0w7e6r5t4"`, ""},
+		{`curl "https://sonarcloud.io/api/measures?projectKey=acme_app2024"`, ""},
+		{`curl "http://localhost:8080/hook?token=a8f3k2l9q0w7e6r5t4"`, ""},
+		{`curl "http://127.0.0.1:8080/hook?token=a8f3k2l9q0w7e6r5t4"`, ""},
+		{`curl "https://hooks.example.com/run?token=a8f3k2l9q0w7e6r5t4"`, ""},
+		{`curl "https://api.acme.io/run?token=test_secret_value"`, ""},
+		{`curl "https://api.acme.io/run?key=AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q"`, ""},
+		{`curl "https://api.acme.io/run?password=password"`, ""},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
 			doc, err := parser.Parse([]byte("job:\n  script:\n    - '"+strings.ReplaceAll(tc.line, "'", "''")+"'\n"), "test.yml")
@@ -423,5 +447,29 @@ func TestGL038_ClientAndFlagInOneCommand(t *testing.T) {
 		if got := len(GL038.Check(doc.Root, "test.yml")); got != tc.want {
 			t.Errorf("%s: got %d findings, want %d", tc.line, got, tc.want)
 		}
+	}
+}
+
+// A query credential to the job's own service container reaches nothing a
+// reader of the file could use (#1568).
+func TestGL038_QueryCredentialToService(t *testing.T) {
+	src := `test:
+  services:
+    - name: postgres:16
+      alias: db
+  script:
+    - DATABASE_URL="jdbc:postgresql://db:5432/app?user=app&password=S3cr3tPassw0rd" ./gradlew test
+    - curl "http://postgres:8080/hook?token=a8f3k2l9q0w7e6r5t4"
+external:
+  script:
+    - DATABASE_URL="jdbc:postgresql://db:5432/app?user=app&password=S3cr3tPassw0rd" ./gradlew test
+`
+	doc, err := parser.Parse([]byte(src), "test.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := GL038.Check(doc.Root, "test.yml")
+	if len(got) != 1 || got[0].Job != "external" || got[0].Line != 10 {
+		t.Fatalf("expected one finding in external on line 10, got %v", got)
 	}
 }

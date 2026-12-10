@@ -288,6 +288,18 @@ func checkHardcodedCredScript(node *yaml.Node, file, job string, aliases map[str
 			reported = true
 			break
 		}
+		if param, off, ok := queryCredential(item.Value, aliases); ok && !reported {
+			findings = append(findings, finding.Finding{
+				RuleID:   "GL038",
+				Severity: finding.Error,
+				Job:      job,
+				Message:  fmt.Sprintf("[query parameter] script sends a hardcoded credential in the URL parameter %q — anyone who can read the repository can use it; use a masked CI/CD variable, e.g. ?%s=$API_TOKEN", param, param),
+				File:     file,
+				Line:     parser.ScalarOffsetLine(item, off),
+				Col:      item.Column,
+			})
+			reported = true
+		}
 		if name, off, ok := exportedSecret(item.Value); ok && !reported {
 			findings = append(findings, finding.Finding{
 				RuleID:   "GL038",
@@ -364,16 +376,78 @@ var secretAssignmentRe = mustCompilePrefiltered(`(?:^|[;&|(]\s*|\bexport\s+)([A-
 func exportedSecret(line string) (name string, off int, ok bool) {
 	for _, m := range secretAssignmentRe.FindAllStringSubmatchIndex(line, -1) {
 		name, v := line[m[2]:m[3]], strings.Trim(line[m[4]:m[5]], `"'`)
-		if !hasSecretSuffix(name) || !committedSecretValue(v) || strings.ContainsAny(v, "/~`\\") {
-			continue
+		if hasSecretSuffix(name) && literalSecret(v) {
+			return name, m[2], true
 		}
-		mixed := strings.ContainsAny(v, "0123456789") && strings.IndexFunc(v, isLetter) >= 0
-		if len(v) < 8 || (!mixed && len(v) < 16) || wordLike(v) {
-			continue
-		}
-		return name, m[2], true
 	}
 	return "", 0, false
+}
+
+// literalSecret reports whether a literal value is likely a generated
+// secret: not a reference, a placeholder, a token format GL006/GL088 already
+// report, a path, or a short, single-kind or word-like value.
+func literalSecret(v string) bool {
+	if !committedSecretValue(v) || strings.ContainsAny(v, "/~`\\") {
+		return false
+	}
+	mixed := strings.ContainsAny(v, "0123456789") && strings.IndexFunc(v, isLetter) >= 0
+	return len(v) >= 8 && (mixed || len(v) >= 16) && !wordLike(v)
+}
+
+// queryURLRe matches a URL with a query string: its host and its query.
+var queryURLRe = mustCompilePrefiltered(`\b[A-Za-z][A-Za-z0-9+.\-]*://(?:[^/\s"'@?#]*@)?(\[[^\]\s]*\]|[^/\s"'?#:]+)[^\s"'?#]*\?([^\s"'#]+)`)
+
+// queryCredentialParams are the URL query parameters that carry a credential
+// (#1568). Names that merely contain one of these words (projectKey,
+// pageToken, OutputKey) are identifiers, not secrets.
+var queryCredentialParams = map[string]bool{
+	"token": true, "private_token": true, "access_token": true, "api_key": true,
+	"apikey": true, "key": true, "secret": true, "password": true,
+}
+
+// queryCredential reports a literal credential in a URL query parameter of a
+// script line, such as a deploy hook ?token=… or a GitLab
+// &private_token=…, and returns the parameter and where its value starts. A
+// variable value is how a masked CI/CD variable is meant to be used. A URL to
+// a loopback, example or service-container host reaches nothing a reader of
+// the file could use.
+func queryCredential(line string, aliases map[string]bool) (string, int, bool) {
+	for _, m := range queryURLRe.FindAllStringSubmatchIndex(line, -1) {
+		if exemptQueryHost(line[m[2]:m[3]], aliases) {
+			continue
+		}
+		pos := m[4]
+		for _, pair := range strings.Split(line[m[4]:m[5]], "&") {
+			start := pos
+			pos += len(pair) + 1
+			name, v, ok := strings.Cut(pair, "=")
+			if !ok || !queryCredentialParams[strings.ToLower(name)] || strings.ContainsAny(v, "${}<>") {
+				continue
+			}
+			if literalSecret(v) {
+				return name, start + len(name) + 1, true
+			}
+		}
+	}
+	return "", 0, false
+}
+
+func exemptQueryHost(host string, aliases map[string]bool) bool {
+	host = normalizeHost(host)
+	if localHosts[host] || aliases[host] {
+		return true
+	}
+	labels := strings.Split(host, ".")
+	switch labels[len(labels)-1] {
+	case "test", "invalid", "localhost", "example":
+		return true
+	}
+	for _, l := range labels {
+		if l == "example" {
+			return true
+		}
+	}
+	return false
 }
 
 func isLetter(r rune) bool { return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' }
