@@ -93,15 +93,33 @@ func (r *gl080) check(doc *yaml.Node, file string, ctx docContext) []finding.Fin
 			// - when: manual fallback or changes: alone, restricts nothing:
 			// GitLab runs the job by the first entry that matches (#1498).
 			entry, _ := scope.fallbackEntry(parser.FindKey(job, "rules"))
-			if entry == nil || gl013OwnsOpen(job) {
+			refName := ""
+			if entry == nil {
+				// A ref-name comparison lets a fork's merge request through
+				// when a maintainer runs its pipeline here (#1606). That needs
+				// merge request pipelines, which the file must configure.
+				var why string
+				if entry, why = scope.openEntry(parser.FindKey(job, "rules")); entry == nil || !isRefNameGate(why) || !mrPipelinesConfigured(mapping) {
+					return
+				}
+				refName = why
+			}
+			if gl013OwnsOpen(job) {
 				return
 			}
 			sensitive, strong := gl080Sensitive(in, name.Value, own, withEntryVariables(job, entry), vars)
 			if !sensitive {
 				return
 			}
-			if !strong {
+			if !strong || refName != "" {
 				severity = finding.Info
+			}
+			if refName != "" {
+				msg = fmt.Sprintf(
+					"sensitive job %q is restricted only by a ref-name comparison: %s — when a maintainer runs that fork's merge request pipeline in this project, the job deploys or publishes the fork's unreviewed code; compare $CI_COMMIT_BRANCH instead, which is unset in merge request pipelines, or add $CI_COMMIT_REF_PROTECTED == \"true\"",
+					name.Value, refName,
+				)
+				break
 			}
 			msg = fmt.Sprintf(
 				"sensitive job %q has a rules: entry %s that matches on every branch — GitLab runs the job by the first entry that matches, so any branch can run it%s; restrict that entry to protected refs or drop it",
