@@ -37,7 +37,7 @@ func (r *gl018) Check(doc *yaml.Node, file string) []finding.Finding {
 			findings = append(findings, checkSecretReexport(vars, file)...)
 		}
 	})
-	return findings
+	return append(findings, checkServiceReexports(doc, file)...)
 }
 
 func checkSecretReexport(varsNode *yaml.Node, file string) []finding.Finding {
