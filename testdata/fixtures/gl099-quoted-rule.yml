@@ -1,0 +1,8 @@
+# schema: skip — a rules: entry that is a string is what GL099 reports, and the
+# GitLab CI schema rejects it for the same reason.
+# lint: skip — a rules: entry that is a string is exactly what GitLab rejects
+build:
+  script:
+    - make
+  rules:
+    - 'if: $CI_COMMIT_BRANCH == "main"'

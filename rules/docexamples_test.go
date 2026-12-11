@@ -103,7 +103,7 @@ func TestDocExamples(t *testing.T) {
 				}
 				// A script line read as a mapping or a duplicate key is a slip in
 				// any example except the trigger examples of the rules about them.
-				for _, s := range []rule.Rule{GL086, GL087} {
+				for _, s := range []rule.Rule{GL086, GL087, GL099} {
 					if s.ID() == id {
 						continue
 					}

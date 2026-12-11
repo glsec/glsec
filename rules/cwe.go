@@ -103,6 +103,7 @@ var cweIDs = map[string]string{
 	"GL096": "CWE-506",
 	"GL097": "CWE-522",
 	"GL098": "CWE-570",
+	"GL099": "CWE-710",
 }
 
 // cweNames maps CWE IDs to their short names.

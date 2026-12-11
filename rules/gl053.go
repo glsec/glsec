@@ -71,7 +71,8 @@ func (r *gl053) Check(doc *yaml.Node, file string) []finding.Finding {
 		}}
 	}
 
-	if rulesNode.Tag == "!reference" || workflowRulesRestrictSource(rulesNode) || onlyNever(rulesNode) {
+	// GL099 reports rules GitLab rejects; the gate they meant is unknown.
+	if rulesNode.Tag == "!reference" || rulesMalformed(rulesNode) || workflowRulesRestrictSource(rulesNode) || onlyNever(rulesNode) {
 		return nil
 	}
 
