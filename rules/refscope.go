@@ -1200,3 +1200,22 @@ func workflowExcludesMR(mapping *yaml.Node) bool {
 	}
 	return false
 }
+
+// mrPipelinesConfigured reports whether the file runs merge request
+// pipelines: its workflow:rules admit them, or, without a workflow that
+// restricts the source, one of its jobs does; or it includes GitLab's
+// MergeRequest-Pipelines workflow template. GitLab runs a fork's merge
+// request pipeline in the parent project only then (#1606).
+func mrPipelinesConfigured(mapping *yaml.Node) bool {
+	for _, item := range parser.IncludeItems(parser.FindKey(mapping, "include")) {
+		if t := parser.FindKey(item, "template"); t != nil && strings.Contains(t.Value, "MergeRequest-Pipelines") {
+			return true
+		}
+	}
+	if workflowRestrictsSource(mapping) {
+		return workflowAdmitsMR(mapping)
+	}
+	runs := false
+	parser.EachJob(mapping, func(_, j *yaml.Node) { runs = runs || jobAdmitsMR(j) })
+	return runs
+}

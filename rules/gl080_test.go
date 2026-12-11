@@ -1726,3 +1726,39 @@ func TestGL080_Issue1558ElifChain(t *testing.T) {
 		})
 	}
 }
+
+func TestGL080_RefNameGate(t *testing.T) {
+	const mrWorkflow = "workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n    - if: $CI_COMMIT_BRANCH\n"
+	for _, tc := range []struct {
+		name, yaml string
+		want       int
+	}{
+		{"default branch, MR workflow", mrWorkflow + "publish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH\n  script: [npm publish]\n", 1},
+		{"literal, reversed", mrWorkflow + "publish:\n  rules:\n    - if: '\"main\" == $CI_COMMIT_REF_NAME'\n  script: [npm publish]\n", 1},
+		{"ref slug", mrWorkflow + "publish:\n  rules:\n    - if: $CI_COMMIT_REF_SLUG == \"main\"\n  script: [npm publish]\n", 1},
+		{"MR job, no workflow", "test:\n  script: [make test]\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\npublish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n  script: [npm publish]\n", 1},
+		{"only merge_requests job", "test:\n  script: [make test]\n  only: [merge_requests]\npublish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n  script: [npm publish]\n", 1},
+		{"MR workflow template", "include:\n  - template: Workflows/MergeRequest-Pipelines.gitlab-ci.yml\npublish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n  script: [npm publish]\n", 1},
+		{"pages", mrWorkflow + "pages:\n  script: [make site]\n  artifacts:\n    paths: [public]\n  rules:\n    - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH\n", 1},
+
+		{"no MR pipelines configured", "publish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH\n  script: [npm publish]\n", 0},
+		{"branch pipelines template", "include:\n  - template: Workflows/Branch-Pipelines.gitlab-ci.yml\npublish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n  script: [npm publish]\n", 0},
+		{"workflow keeps MRs out", "workflow:\n  rules:\n    - if: $CI_COMMIT_BRANCH\ntest:\n  script: [x]\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\npublish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n  script: [npm publish]\n", 0},
+		{"commit branch", mrWorkflow + "publish:\n  rules:\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n  script: [npm publish]\n", 0},
+		{"plus protected", mrWorkflow + "publish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\" && $CI_COMMIT_REF_PROTECTED == \"true\"\n  script: [npm publish]\n", 0},
+		{"plus push source", mrWorkflow + "publish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\" && $CI_PIPELINE_SOURCE == \"push\"\n  script: [npm publish]\n", 0},
+		{"plus tag", mrWorkflow + "publish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\" && $CI_COMMIT_TAG\n  script: [npm publish]\n", 0},
+		{"MR excluded first", mrWorkflow + "publish:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n      when: never\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n  script: [npm publish]\n", 0},
+		{"not sensitive", mrWorkflow + "lint:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n  script: [make lint]\n", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := findings080(t, tc.yaml)
+			if len(got) != tc.want {
+				t.Fatalf("got %d findings, want %d: %+v", len(got), tc.want, got)
+			}
+			if tc.want == 1 && (got[0].Severity != finding.Info || !strings.Contains(got[0].Message, "ref-name comparison")) {
+				t.Errorf("unexpected finding: %+v", got[0])
+			}
+		})
+	}
+}
