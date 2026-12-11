@@ -267,25 +267,7 @@ func (in *Inheritance) extendsAncestors(job *yaml.Node) []string {
 // append. Other crane commands, and mutate or append without -t, write
 // nothing.
 func craneWrittenRefs(words []string) []string {
-	var sub string
-	var positional, tags []string
-	for i := 1; i < len(words); i++ {
-		a := words[i]
-		switch {
-		case a == "-t" || a == "--tag":
-			if i+1 < len(words) {
-				tags = append(tags, words[i+1])
-				i++
-			}
-		case strings.HasPrefix(a, "--tag="):
-			tags = append(tags, strings.TrimPrefix(a, "--tag="))
-		case strings.HasPrefix(a, "-"):
-		case sub == "":
-			sub = a
-		default:
-			positional = append(positional, a)
-		}
-	}
+	sub, positional, tags := craneArgs(words)
 	switch sub {
 	case "push", "copy", "cp":
 		if len(positional) > 0 {
@@ -299,4 +281,38 @@ func craneWrittenRefs(words []string) []string {
 		return tags
 	}
 	return nil
+}
+
+// craneValueFlags are crane options that take the next word as their value,
+// so that word is not an operand.
+var craneValueFlags = map[string]bool{
+	"--image-refs": true,
+	"--platform":   true,
+	"-j":           true,
+	"--jobs":       true,
+}
+
+// craneArgs splits a crane command into its subcommand, its operands and the
+// values of its -t/--tag options.
+func craneArgs(words []string) (sub string, positional, tags []string) {
+	for i := 1; i < len(words); i++ {
+		a := words[i]
+		switch {
+		case a == "-t" || a == "--tag":
+			if i+1 < len(words) {
+				tags = append(tags, words[i+1])
+				i++
+			}
+		case strings.HasPrefix(a, "--tag="):
+			tags = append(tags, strings.TrimPrefix(a, "--tag="))
+		case craneValueFlags[a]:
+			i++
+		case strings.HasPrefix(a, "-"):
+		case sub == "":
+			sub = a
+		default:
+			positional = append(positional, a)
+		}
+	}
+	return sub, positional, tags
 }

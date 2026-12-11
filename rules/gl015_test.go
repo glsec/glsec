@@ -245,6 +245,7 @@ func TestGL015_CraneWrites(t *testing.T) {
 		want      int
 	}{
 		{"push", `crane push image.tar "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"`, 1},
+		{"push with a valued option after the ref", `crane push image.tar "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG" --image-refs refs.txt`, 1},
 		{"copy", `crane copy "$CI_REGISTRY_IMAGE:build" "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"`, 1},
 		{"cp", `crane cp "$CI_REGISTRY_IMAGE:build" "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"`, 1},
 		{"tag", `crane tag "$CI_REGISTRY_IMAGE:build" "$CI_COMMIT_REF_SLUG"`, 1},

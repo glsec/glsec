@@ -1007,6 +1007,12 @@ func ephemeralImagePush(words []string, jobVars, globalVars *yaml.Node, shellVar
 		// push, copy and cp write the last operand, tag the repository of
 		// IMAGE with TAG, mutate and append their -t values.
 		refs := craneWrittenRefs(words)
+		// crane tag keeps IMAGE's repository and only changes the tag, so
+		// only TAG can make the written reference unique to the run. A
+		// per-run source tag (often hidden in a variable) does not count.
+		if sub, positional, _ := craneArgs(words); sub == "tag" && len(positional) > 1 {
+			refs = []string{positional[1]}
+		}
 		if len(refs) == 0 {
 			return false
 		}

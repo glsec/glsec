@@ -1443,6 +1443,8 @@ func TestGL080ScriptHelpers(t *testing.T) {
 		"crane mutate a -t reg/x:$CI_COMMIT_SHA":  true,
 		"crane mutate a --label x=y":              false,
 		"crane push":                              false,
+		"crane tag $SRC latest":                   false,
+		"crane tag $SRC $CI_COMMIT_SHA":           true,
 	} {
 		if got := ephemeralImagePush(strings.Fields(in), nil, nil, nil); got != want {
 			t.Errorf("ephemeralImagePush(%q) = %v, want %v", in, got, want)
@@ -1476,6 +1478,7 @@ func TestGL080_Issue1552(t *testing.T) {
 		{"API delete with own token", "publish_package:\n  script:\n    - 'curl --request DELETE --header \"PRIVATE-TOKEN: $GITLAB_RELEASE_TOKEN\" \"$CI_API_V4_URL/projects/$CI_PROJECT_ID/repository/tags/v1\"'\n", finding.Info, ""},
 		{"API post with bearer", "t:\n  script:\n    - 'curl -X POST -H \"Authorization: Bearer ${API_TOKEN}\" https://gitlab.example.com/api/v4/projects/1/releases'\n", finding.Info, ""},
 		{"fork wording with MR pipelines", "d:\n  script: [docker push reg.example.com/app:latest]\n", finding.Warn, "fork merge requests"},
+		{"crane tag of a per-run source to a shared tag", "variables:\n  image_under_test: $CI_REGISTRY_IMAGE:build-$CI_PIPELINE_IID\npublish:\n  stage: deploy\n  script:\n    - crane tag \"$image_under_test\" latest\n", finding.Warn, ""},
 		{"branch wording without MR pipelines", noMR + "d:\n  script: [docker push reg.example.com/app:latest]\n", finding.Warn, "runs on every branch"},
 		{"manual wording without MR pipelines", noMR + "d:\n  when: manual\n  script: [docker push reg.example.com/app:latest]\n", finding.Warn, "anyone who can push a branch"},
 	} {
