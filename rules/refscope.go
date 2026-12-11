@@ -615,7 +615,7 @@ func workflowRestrictsToProtected(mapping *yaml.Node) bool {
 	if rules == nil || rules.Kind != yaml.SequenceNode {
 		return false
 	}
-	sawProtected := false
+	sawProtected, mrExcluded := false, false
 	for _, item := range rules.Content {
 		// An entry glsec can't read, such as a !reference into an included
 		// file, may admit anything (#1492).
@@ -630,12 +630,21 @@ func workflowRestrictsToProtected(mapping *yaml.Node) bool {
 			if ifNode != nil && ifNode.Kind == yaml.ScalarNode && excludesUnprotected(ifNode.Value) {
 				return true
 			}
+			if ifNode != nil && ifNode.Kind == yaml.ScalarNode && ifAdmitsMR(ifNode.Value) {
+				mrExcluded = true
+			}
 			continue
 		}
 		if ifNode == nil || ifNode.Kind != yaml.ScalarNode {
 			return false // an unconditional allow admits every source
 		}
 		if ifAdmitsMR(ifNode.Value) || !ifRestrictsToProtected(ifNode.Value) {
+			return false
+		}
+		// A fork's branch can carry the compared name. When a job asks for
+		// merge request pipelines, a maintainer can run that fork's pipeline
+		// here, and the workflow lets it through (#1607).
+		if !mrExcluded && refNameGateOpen(ifNode.Value) && mrJobConfigured(mapping) {
 			return false
 		}
 		sawProtected = true
@@ -1207,15 +1216,32 @@ func workflowExcludesMR(mapping *yaml.Node) bool {
 // MergeRequest-Pipelines workflow template. GitLab runs a fork's merge
 // request pipeline in the parent project only then (#1606).
 func mrPipelinesConfigured(mapping *yaml.Node) bool {
+	if includesMRWorkflowTemplate(mapping) {
+		return true
+	}
+	if workflowRestrictsSource(mapping) {
+		return workflowAdmitsMR(mapping)
+	}
+	return mrJobConfigured(mapping)
+}
+
+// mrJobConfigured reports whether a job of the file asks for merge request
+// pipelines (a merge_request_event rule, only: merge_requests), or the file
+// includes GitLab's MergeRequest-Pipelines workflow template.
+func mrJobConfigured(mapping *yaml.Node) bool {
+	if includesMRWorkflowTemplate(mapping) {
+		return true
+	}
+	runs := false
+	parser.EachJob(mapping, func(_, j *yaml.Node) { runs = runs || jobAdmitsMR(j) })
+	return runs
+}
+
+func includesMRWorkflowTemplate(mapping *yaml.Node) bool {
 	for _, item := range parser.IncludeItems(parser.FindKey(mapping, "include")) {
 		if t := parser.FindKey(item, "template"); t != nil && strings.Contains(t.Value, "MergeRequest-Pipelines") {
 			return true
 		}
 	}
-	if workflowRestrictsSource(mapping) {
-		return workflowAdmitsMR(mapping)
-	}
-	runs := false
-	parser.EachJob(mapping, func(_, j *yaml.Node) { runs = runs || jobAdmitsMR(j) })
-	return runs
+	return false
 }

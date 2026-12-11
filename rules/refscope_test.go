@@ -196,3 +196,47 @@ func TestRunsOnProtectedRefsOnlyAcross(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkflowRefNameGate(t *testing.T) {
+	const mrJob = "test:\n  script: [x]\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n"
+	for name, tc := range map[string]struct {
+		src           string
+		protectedOnly bool
+	}{
+		"ref name, MR job":       {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n" + mrJob, false},
+		"default branch, MR job": {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH\n" + mrJob, false},
+		"ref slug, only MRs":     {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_SLUG == \"main\"\ntest:\n  script: [x]\n  only: [merge_requests]\n", false},
+		"ref name, MR template":  {"include:\n  - template: Workflows/MergeRequest-Pipelines.gitlab-ci.yml\nworkflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n", false},
+		"ref name, no MR job":    {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\nb:\n  script: [x]\n", true},
+		"commit branch, MR job":  {"workflow:\n  rules:\n    - if: $CI_COMMIT_BRANCH == \"main\"\n" + mrJob, true},
+		"ref name and protected": {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\" && $CI_COMMIT_REF_PROTECTED == \"true\"\n" + mrJob, true},
+		"ref name and push":      {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\" && $CI_PIPELINE_SOURCE == \"push\"\n" + mrJob, true},
+		"tag":                    {"workflow:\n  rules:\n    - if: $CI_COMMIT_TAG\n" + mrJob, true},
+		"MR never first":         {"workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n      when: never\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n" + mrJob, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var doc yaml.Node
+			if err := yaml.Unmarshal([]byte(tc.src), &doc); err != nil {
+				t.Fatal(err)
+			}
+			if got := workflowRestrictsToProtected(parser.Unwrap(&doc)); got != tc.protectedOnly {
+				t.Errorf("protectedOnly = %v, want %v", got, tc.protectedOnly)
+			}
+		})
+	}
+}
+
+// A ref-name workflow with a merge request job no longer silences the deploy
+// rules for the whole file (#1607).
+func TestWorkflowRefNameGate_Rules(t *testing.T) {
+	src := "workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n" +
+		"test:\n  script: [x]\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n" +
+		"publish:\n  script: [npm publish]\n  rules:\n    - when: always\n"
+	if n := len(findings080(t, src)); n != 1 {
+		t.Errorf("GL080: got %d findings, want 1", n)
+	}
+	quiet := strings.Replace(src, "$CI_COMMIT_REF_NAME", "$CI_COMMIT_BRANCH", 1)
+	if n := len(findings080(t, quiet)); n != 0 {
+		t.Errorf("GL080 with $CI_COMMIT_BRANCH workflow: got %d findings, want 0", n)
+	}
+}
