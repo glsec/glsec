@@ -69,16 +69,35 @@ func (r *gl014) Check(doc *yaml.Node, file string) []finding.Finding {
 	defArtifacts := def != nil && parser.FindKey(def, "artifacts") != nil
 	in := NewInheritance(doc)
 
+	defCache := def != nil && parser.FindKey(def, "cache") != nil
+
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
-		if !defArtifacts && !in.Has(job, "artifacts") {
+		if !defArtifacts && !defCache && !in.Has(job, "artifacts") && !in.Has(job, "cache") && !pagesJob(name.Value, job) {
 			return
 		}
+		raw := job
 		job = in.Effective(job)
 		artifacts := parser.FindKey(job, "artifacts")
 		if artifacts == nil && def != nil {
 			artifacts = parser.FindKey(def, "artifacts")
 		}
-		if artifacts == nil || artifacts.Kind != yaml.MappingNode {
+		if artifacts != nil && artifacts.Kind != yaml.MappingNode {
+			artifacts = nil
+		}
+		cache := parser.FindKey(job, "cache")
+		if cache == nil && def != nil {
+			cache = parser.FindKey(def, "cache")
+		}
+		before := len(findings)
+		defer func() {
+			if len(findings) > before {
+				return
+			}
+			if f := checkSecretFiles(name, job, artifacts, cache, in, raw, file); f != nil {
+				findings = append(findings, *f)
+			}
+		}()
+		if artifacts == nil {
 			return
 		}
 		dotenv := dotenvArtifactNode(artifacts)
