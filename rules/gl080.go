@@ -61,6 +61,10 @@ func (r *gl080) check(doc *yaml.Node, file string, ctx docContext) []finding.Fin
 			return
 		}
 		job := in.Effective(own)
+		// GL099 reports rules GitLab rejects; the guard they meant is unknown.
+		if rulesMalformed(parser.FindKey(job, "rules")) {
+			return
+		}
 		// The production-environment-without-rules case is already covered by
 		// GL013; skip it here to avoid a duplicate finding.
 		if gl013Owns(name.Value, job) {

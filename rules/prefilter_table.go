@@ -540,6 +540,8 @@ var prefilterTable = map[string]prefilterLits{
 	"^\\s*(?:&&|;)\\s*exit\\s+[1-9]":                                                                                             {anyOf: []string{"exit"}},
 	"^\\s*(?:(?:export|local|declare|typeset|readonly)(?:\\s+-[A-Za-z]+)*\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\+?=":                    {anyOf: []string{"="}},
 	"^\\s*(?:export\\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$":                                                                         {anyOf: []string{"="}},
+	"^\\s*(if|when|changes|exists|variables|allow_failure|needs|start_in|interruptible)\\s*:":                                    {anyOf: []string{"if", "when", "changes", "exists", "variables", "allow_failure", "needs", "start_in", "interruptible"}},
+	"^\\s*\\$\\[\\[[^\\]]*\\]\\]\\s*$":                                                                                           {anyOf: []string{"$[["}},
 	"^\\s*eval\\s+(?:\\S+\\s+)*$":                                                                                                {anyOf: []string{"eval"}},
 	"^api_org_[A-Za-z]{34}$":                                                                                                     {anyOf: []string{"api_org_"}},
 	"^cf[ua]t_[A-Za-z0-9]{40}[a-f0-9]{8}$":                                                                                       {anyOf: []string{"cfat_", "cfut_"}},

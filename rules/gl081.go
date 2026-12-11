@@ -79,6 +79,10 @@ func (r *gl081) check(doc *yaml.Node, file string, ctx docContext) []finding.Fin
 			return
 		}
 		job = in.Effective(job)
+		// GL099 reports rules GitLab rejects; the guard they meant is unknown.
+		if rulesMalformed(parser.FindKey(job, "rules")) {
+			return
+		}
 		cred := jobCredential(job)
 		if cred == credNone {
 			return

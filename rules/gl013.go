@@ -58,6 +58,11 @@ func (r *gl013) check(doc *yaml.Node, file string, ctx docContext) []finding.Fin
 		// A job that runs only in merge request pipelines deploys the MR's
 		// source commit before it is merged, so its rules are no branch
 		// restriction (#1135).
+		// GitLab rejects rules with an entry that is not a mapping; GL099
+		// reports it, and the guard it meant is unknown (#1589).
+		if rulesMalformed(in.Key(job, "rules")) {
+			return
+		}
 		mrOnly := runsOnlyInMRPipelines(in, job)
 		// Rules that let some entry run the job on any ref are no branch
 		// restriction either (#1486).

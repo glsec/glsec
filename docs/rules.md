@@ -155,6 +155,7 @@ Misconfigured CI settings that expand the attack surface or leak build context.
 | [GL063](rules/GL063.md) | `warn`  | `chmod` grants world-writable permissions (`777`, `a+w`, `o+w`) — TOCTOU risk on shared runners |
 | [GL086](rules/GL086.md) | `error` | Script line that YAML parses as a mapping (unquoted `: `) — GitLab rejects the pipeline and the command is never checked |
 | [GL087](rules/GL087.md) | `warn`  | Duplicate key in a mapping — GitLab uses the last value, the earlier one is dead configuration |
+| [GL099](rules/GL099.md) | `error` | `rules:` entry that is not a mapping, such as a quoted `'if: …'` — GitLab rejects the pipeline, and the guard it meant is missing |
 
 ---
 

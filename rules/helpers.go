@@ -654,3 +654,40 @@ func dockerRunFlagFindings(doc *yaml.Node, file, ruleID string, flag prefiltered
 	})
 	return findings
 }
+
+// malformedRuleEntries returns the entries of a rules: list that GitLab
+// rejects with "rule config should be a hash": it flattens nested lists and
+// !reference, and every entry left must be a mapping (#1589).
+//
+// An entry that is a whole $[[ inputs.x ]] takes the input's value, which an
+// array input turns into rules.
+func malformedRuleEntries(rules *yaml.Node) []*yaml.Node {
+	if rules == nil || rules.Kind != yaml.SequenceNode || parser.IsReference(rules) {
+		return nil
+	}
+	var out []*yaml.Node
+	for _, item := range rules.Content {
+		entry := item
+		if entry.Kind == yaml.AliasNode && entry.Alias != nil {
+			entry = entry.Alias
+		}
+		switch {
+		case parser.IsReference(entry), entry.Kind == yaml.MappingNode:
+		case entry.Kind == yaml.ScalarNode && wholeInputRe.MatchString(entry.Value):
+		case entry.Kind == yaml.SequenceNode:
+			out = append(out, malformedRuleEntries(entry)...)
+		default:
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+var wholeInputRe = mustCompilePrefiltered(`^\s*\$\[\[[^\]]*\]\]\s*$`)
+
+// rulesMalformed reports whether GitLab rejects the rules: list. While it
+// does, the guard rules don't judge it: an entry the author meant as a guard
+// reads as no guard at all (#1589).
+func rulesMalformed(rules *yaml.Node) bool {
+	return len(malformedRuleEntries(rules)) > 0
+}
