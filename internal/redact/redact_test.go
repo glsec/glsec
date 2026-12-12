@@ -25,7 +25,14 @@ func TestString(t *testing.T) {
 		{`export DB_PASSWORD=S3cr3tPassw0rd`, `export DB_PASSWORD=**************`},
 		{`  DEPLOY_TOKEN: "k8s9d7f6g5h4j3"`, `  DEPLOY_TOKEN: "**************"`},
 
+		{`  - remote: "https://h.internal/ci.yml?token=4b7e2a9f1c8d3e6a"`, `  - remote: "https://h.internal/ci.yml?token=****************"`},
+		{`curl "https://ci.internal/hook?ref=main&apikey=glpatvalue1&x=1"`, `curl "https://ci.internal/hook?ref=main&apikey=***********&x=1"`},
+		{`  HOOK: 'https://h.internal/b?Secret=s3cr3t#frag'`, `  HOOK: 'https://h.internal/b?Secret=******#frag'`},
+
 		// stay as they are
+		{`curl "https://h.internal/hook?token=$HOOK_TOKEN"`, ``},
+		{`curl "https://h.internal/api?pageToken=abc123&projectKey=k1"`, ``},
+		{`curl "https://h.internal/api?monkey=banana"`, ``},
 		{`curl -u "$API_USER:$API_PASSWORD" https://api.example.com`, ``},
 		{`curl -H "Authorization: Bearer $TOKEN" https://api.example.com`, ``},
 		{`git clone https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/g/p.git`, ``},

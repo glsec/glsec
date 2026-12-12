@@ -5,6 +5,7 @@ package rules
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/glsec/glsec/internal/finding"
@@ -403,6 +404,18 @@ var queryURLRe = mustCompilePrefiltered(`\b[A-Za-z][A-Za-z0-9+.\-]*://(?:[^/\s"'
 var queryCredentialParams = map[string]bool{
 	"token": true, "private_token": true, "access_token": true, "api_key": true,
 	"apikey": true, "key": true, "secret": true, "password": true,
+}
+
+// QueryCredentialParams returns the names of the URL query parameters GL038,
+// GL036 and GL003 read as credentials, so the report output masks the same
+// ones (#831).
+func QueryCredentialParams() []string {
+	names := make([]string, 0, len(queryCredentialParams))
+	for n := range queryCredentialParams {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // queryCredential reports a literal credential in a URL query parameter of a
