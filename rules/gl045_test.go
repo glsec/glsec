@@ -378,3 +378,27 @@ func TestGL045_ReleaseSample131(t *testing.T) {
 		})
 	}
 }
+
+// Second 1.31.0 sample: a branch tag through $CI_COMMIT_BRANCH, a crane tag
+// that repeats the image's tag, and a push in a job that runs only in merge
+// request pipelines.
+func TestGL045_ReleaseSample131Second(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml string
+		want       int
+	}{
+		{"commit branch tag", "deploy:\n  stage: deploy\n  script:\n    - docker push ${CI_REGISTRY_IMAGE}/app:${CI_COMMIT_BRANCH}\n", 0},
+		{"crane tag same tag", "release:\n  stage: release\n  script:\n    - crane tag registry.example.com/app:$CI_COMMIT_SHA $CI_COMMIT_SHA\n", 0},
+		{"crane tag new tag", "release:\n  stage: release\n  script:\n    - crane tag registry.example.com/app:$CI_COMMIT_SHA v1.2.3\n", 1},
+		{"MR-only job", "publish:\n  stage: publish\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n      when: manual\n  script:\n    - docker push registry.example.com/app:$CI_COMMIT_SHA\n", 0},
+		{"branch then tag variable", "deploy:\n  stage: deploy\n  script:\n    - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_BRANCH$CI_COMMIT_TAG\n", 1},
+		{"MR-only package publish", "publish:\n  stage: publish\n  rules:\n    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == \"main\"\n  script:\n    - npm publish --access public\n", 1},
+		{"MR or default branch", "publish:\n  stage: publish\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH\n  script:\n    - docker push registry.example.com/app:v1\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := findings045(t, tc.yaml); len(got) != tc.want {
+				t.Errorf("got %d findings, want %d: %+v", len(got), tc.want, got)
+			}
+		})
+	}
+}
