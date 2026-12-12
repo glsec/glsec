@@ -36,6 +36,8 @@ var valueAfter = []*regexp.Regexp{
 	// NAME=value and NAME: value for a secret-like name, in a script line
 	// or a variables: entry
 	regexp.MustCompile(`(?i)(\b[A-Z0-9_]*(?:_TOKEN|_SECRET|_PASSWORD|_PASSWD|_PASS|_PWD|_KEY|_CREDENTIAL)\s*(?:=|:\s+)["']?)([^\s"'$][^\s"']*)`),
+	// a credential in a URL query parameter, ?token=value or &api_key=value
+	regexp.MustCompile(`(?i)([?&](?:` + strings.Join(rules.QueryCredentialParams(), "|") + `)=)([^\s"'&#$][^\s"'&#]*)`),
 }
 
 // String returns s with every secret value it recognises masked. The masked
