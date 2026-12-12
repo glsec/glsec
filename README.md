@@ -213,4 +213,4 @@ To report a vulnerability in glsec, see [SECURITY.md](SECURITY.md). It also docu
 
 ## License
 
-Apache 2.0. The repository follows the [REUSE specification](https://reuse.software/): every file carries or is assigned its copyright and license, and `reuse lint` passes.
+Apache 2.0. The copies of GitLab CI/CD templates embedded in the binary (`internal/parser/templates`) are GitLab's, under the MIT license. The repository follows the [REUSE specification](https://reuse.software/): every file carries or is assigned its copyright and license, and `reuse lint` passes.

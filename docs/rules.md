@@ -20,14 +20,14 @@ Secrets hardcoded, leaked through logs, or forwarded to unintended consumers.
 | [GL036](rules/GL036.md) | `error`/`warn` | Connection string with embedded credentials (`scheme://user:pass@host`) or a credential in a URL query parameter (`?token=…`) in `variables:` block |
 | [GL010](rules/GL010.md) | `warn`  | `trigger: forward: pipeline_variables: true` leaks secrets to downstream pipeline (GitLab ≥ 14.9) |
 | [GL037](rules/GL037.md) | `warn`  | `trigger:` job without `inherit: variables: false` — top-level secrets implicitly forwarded to downstream |
-| [GL014](rules/GL014.md) | `error`/`warn` | Environment dumped into a `dotenv` report or an uploaded artifact — every variable, masked secrets and `CI_JOB_TOKEN` included; or a secret variable written into a file that artifacts, cache or a GitLab Pages site (`error`) upload |
+| [GL014](rules/GL014.md) | `error`/`warn`/`info` | Environment dumped into a `dotenv` report or an uploaded artifact — every variable, masked secrets and `CI_JOB_TOKEN` included; or a secret variable written into a file that artifacts, cache or a GitLab Pages site (`error`) upload; `info` when `artifacts:access` restricts the download |
 | [GL018](rules/GL018.md) | `warn`/`info` | Secret variable re-exported at pipeline level — available to all jobs including untrusted ones; `info` for a job-level copy that a job's service image receives |
 | [GL021](rules/GL021.md) | `warn`  | Secret variable value printed to job log via POSIX or PowerShell print commands |
 | [GL032](rules/GL032.md) | `warn`  | SSH private key written to file via `echo` — key appears in job logs when debug tracing is active |
 | [GL033](rules/GL033.md) | `error`/`warn` | `CI_DEBUG_TRACE`/`CI_DEBUG_SERVICES` committed — debug logging dumps variable values or service-container credentials to job logs |
 | [GL029](rules/GL029.md) | `warn`  | `docker login -p` or `--password` exposes the password in the process table — use `--password-stdin` instead |
 | [GL035](rules/GL035.md) | `warn`  | `git` command uses URL with embedded credentials (`user:token@host`) — token appears in job logs |
-| [GL038](rules/GL038.md) | `error` | Hardcoded credential literal passed to CLI tool in script (`sqlcmd -P`, `mysql -p`, `PGPASSWORD=`, etc.) |
+| [GL038](rules/GL038.md) | `error` | Hardcoded credential literal passed to CLI tool in script (`sqlcmd -P`, `mysql -p`, `PGPASSWORD=`, etc.), or in a URL query parameter (`?token=…`) |
 | [GL088](rules/GL088.md) | `error` | Hardcoded token (GitLab, GitHub, AWS, SonarQube, …) in a script line instead of a masked CI/CD variable |
 | [GL040](rules/GL040.md) | `warn`  | Script uses plain `ftp://` — credentials and content transmitted unencrypted |
 | [GL052](rules/GL052.md) | `warn`  | User-controlled variable in `environment:name:` — attacker can craft a branch name that resolves to a protected environment and access its secrets |
@@ -47,7 +47,7 @@ Mutable references that allow silent substitution of images, templates, or packa
 |----|----------|-------------|
 | [GL001](rules/GL001.md) | `error`/`warn` | Mutable image tag (`latest`, no tag); version-less variants as `warn`; optionally require image digests with `require_image_digest` |
 | [GL003](rules/GL003.md) | `error`/`warn` | Remote `include:` with mutable or missing `ref`, or with a credential in its URL (`&private_token=…`); optionally require a full commit SHA on project includes with `require_include_sha` |
-| [GL011](rules/GL011.md) | `error` | Download-and-execute pattern in script (`curl \| bash`, `wget \| sh`) |
+| [GL011](rules/GL011.md) | `error`/`warn` | Download-and-execute pattern in script (`curl \| bash`, `wget \| sh`); `warn` for an embedded payload decoded into a file |
 | [GL016](rules/GL016.md) | varies  | Insecure transport — HTTP or `git://` (`include:remote`, scripts, variables) |
 | [GL022](rules/GL022.md) | `warn`  | Package manager install or fetch-and-run launcher (`npx -y`, `dlx`, `uvx`) without version pin, or explicit update-to-latest in CI |
 | [GL023](rules/GL023.md) | `warn`  | Lockfile not enforced (`npm install` instead of `npm ci`, `yarn install` without `--frozen-lockfile`, `uv sync` without `--locked`, `bun install` instead of `bun ci`, etc.) |
@@ -69,7 +69,7 @@ User-controlled inputs and unversioned component references that allow malicious
 | ID | Severity | Description |
 |----|----------|-------------|
 | [GL002](rules/GL002.md) | `warn`  | User-controlled CI variable used unquoted in script, or spliced into code that `eval`, `sh -c` or an interpreter parses; unquoted ref names are `info` |
-| [GL007](rules/GL007.md) | `error` | CI variable interpolation in `image:` reference |
+| [GL007](rules/GL007.md) | `error`/`warn` | CI variable interpolation in `image:` reference; `warn` when the variable resolves to a literal in the file |
 | [GL015](rules/GL015.md) | `warn`  | Docker image tag built from user-controlled variable (`$CI_COMMIT_REF_SLUG` etc.) |
 | [GL025](rules/GL025.md) | `warn`  | `curl`/`wget` uses a user-controlled CI variable — attacker can redirect the request to an arbitrary host |
 | [GL041](rules/GL041.md) | `warn`  | `include: component:` without a pinned semver tag or commit SHA; optionally require a full commit SHA with `require_include_sha` |
@@ -109,7 +109,7 @@ Gates bypassed, runners untrusted, or downstream pipelines outside access contro
 |----|----------|-------------|
 | [GL008](rules/GL008.md) | `warn`  | GitLab security scan job silenced — `allow_failure: true`, `when: manual`, or a lone `rules: [when: never]` |
 | [GL012](rules/GL012.md) | `warn`  | `when: always` on a deploy/release job bypasses upstream quality gates |
-| [GL013](rules/GL013.md) | `warn`/`info` | Production deploy or GitLab Pages job has no `rules:` or `only:` branch restriction, or a production deploy runs only in merge request pipelines or has a `rules:` entry that matches on any branch |
+| [GL013](rules/GL013.md) | `warn`/`info` | Production deploy or GitLab Pages job has no `rules:` or `only:` branch restriction, or a production deploy runs only in merge request pipelines or has a `rules:` entry that matches on any branch; `info` when the only restriction compares the ref name (`$CI_COMMIT_REF_NAME == "main"`) |
 | [GL019](rules/GL019.md) | `warn`  | Deploy/publish job has no `resource_group:` — concurrent runs risk race conditions or partial deploys |
 | [GL034](rules/GL034.md) | `warn`  | `trigger:` job without `strategy: mirror` / `depend` — child pipeline failures are silently ignored |
 | [GL039](rules/GL039.md) | `warn`  | Security audit tool silenced with `\|\| true` — failures discarded, pipeline always green |
@@ -119,8 +119,8 @@ Gates bypassed, runners untrusted, or downstream pipelines outside access contro
 | [GL071](rules/GL071.md) | `warn`  | Manual approval gate before a production deploy without `allow_failure: false` — optional by default, so the pipeline can deploy without it being triggered |
 | [GL074](rules/GL074.md) | `warn`  | Tautological (always-true) `rules:if` condition — the gate is a no-op and the job runs in every context it was meant to restrict |
 | [GL055](rules/GL055.md) | `warn`  | `DOCKER_HOST` points at the host Docker socket (`/var/run/docker.sock`) — full control of the runner's Docker daemon |
-| [GL080](rules/GL080.md) | `warn`  | Sensitive/deploy job with no pipeline-source guard (no `rules:`/`only:` or a `rules:` with no `if:`) — runs on every source including fork MRs; or a production deploy/package publish without `environment:` that runs only in MR pipelines; `info` when only weak deploy signals make the job sensitive |
-| [GL081](rules/GL081.md) | `warn`  | Job issues an OIDC `id_tokens:` credential or uses `identity: google_cloud` on an unrestricted pipeline source, or a `rules:` entry that matches on any branch — any branch or merge request can get cloud credentials (GitLab ≥ 15.7); `info` when every audience is listed in `restricted_oidc_audiences` |
+| [GL080](rules/GL080.md) | `warn`/`info` | Sensitive/deploy job with no pipeline-source guard (no `rules:`/`only:` or a `rules:` with no `if:`) — runs on every source including fork MRs; or a production deploy/package publish without `environment:` that runs only in MR pipelines; `info` when only weak deploy signals make the job sensitive, or when its guard only compares the ref name while merge request pipelines run |
+| [GL081](rules/GL081.md) | `warn`/`info` | Job issues an OIDC `id_tokens:` credential or uses `identity: google_cloud` on an unrestricted pipeline source, or a `rules:` entry that matches on any branch — any branch or merge request can get cloud credentials (GitLab ≥ 15.7); `info` when every audience is listed in `restricted_oidc_audiences`, or when the only branch restriction compares `$CI_COMMIT_REF_NAME`/`$CI_COMMIT_REF_SLUG` |
 | [GL082](rules/GL082.md) | `warn`  | Managed security scan switched off by CI/CD variable (`SAST_DISABLED`, `SECRET_DETECTION_DISABLED`, …) — the template's jobs never run |
 | [GL089](rules/GL089.md) | `warn`  | Renovate runs with autodiscovery and no filter — the bot works on every project its token can reach |
 | [GL091](rules/GL091.md) | `warn`  | `rules:if` grants on a spoofable identity — `$CI_COMMIT_AUTHOR`, `$GITLAB_USER_NAME` or `$CI_COMMIT_USER_LOGIN` matched with `==`/`=~` |
