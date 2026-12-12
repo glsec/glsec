@@ -286,12 +286,21 @@ func TestGL045_OCIPushTools(t *testing.T) {
 		"skopeo copy docker-archive:app.tar docker://registry.example.com/app:1.0",
 		"skopeo --insecure-policy copy oci:out docker://registry.example.com/app:1.0",
 		"skopeo copy docker://src.example.com/app:1.0 \"docker://registry.example.com/app:1.0\"",
+		"crane push app.tar registry.example.com/app:1.0",
+		"crane copy src.example.com/app:1.0 registry.example.com/app:1.0",
+		"crane cp src.example.com/app:1.0 registry.example.com/app:1.0",
+		"crane tag registry.example.com/app:build 1.0",
+		"crane mutate src.example.com/app:1.0 --label x=y -t registry.example.com/app:1.0",
+		"crane append -b base -f layer.tar --tag registry.example.com/app:1.0",
 	} {
 		if f := findings045(t, "release:\n  stage: release\n  script:\n    - "+cmd+"\n"); len(f) != 1 {
 			t.Errorf("%s: want 1 finding, got %d", cmd, len(f))
 		}
 	}
 	for _, cmd := range []string{
+		"crane mutate src.example.com/app:1.0 --label x=y",
+		"crane append -b base -f layer.tar",
+		"crane pull registry.example.com/app:1.0 app.tar",
 		"skopeo copy docker://registry.example.com/app:1.0 oci:out",
 		"skopeo copy docker://registry.example.com/app:1.0 docker-archive:app.tar",
 		"skopeo inspect docker://registry.example.com/app:1.0",

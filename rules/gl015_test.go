@@ -238,3 +238,30 @@ func TestGL015_ImageManagementForm(t *testing.T) {
 		t.Errorf("tag source only: want no finding, got %d", len(f))
 	}
 }
+
+func TestGL015_CraneWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name, cmd string
+		want      int
+	}{
+		{"push", `crane push image.tar "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"`, 1},
+		{"push with a valued option after the ref", `crane push image.tar "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG" --image-refs refs.txt`, 1},
+		{"copy", `crane copy "$CI_REGISTRY_IMAGE:build" "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"`, 1},
+		{"cp", `crane cp "$CI_REGISTRY_IMAGE:build" "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"`, 1},
+		{"tag", `crane tag "$CI_REGISTRY_IMAGE:build" "$CI_COMMIT_REF_SLUG"`, 1},
+		{"mutate", `crane mutate "$BASE" --label x=y -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"`, 1},
+		{"append", `crane append -b "$BASE" -f layer.tar --tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"`, 1},
+		{"copy with a commit tag", `crane copy "$CI_REGISTRY_IMAGE:build" "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"`, 0},
+		{"copy reads the user-controlled source only", `crane copy "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG" "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"`, 0},
+		{"tag with a commit tag", `crane tag "$CI_REGISTRY_IMAGE:build" "$CI_COMMIT_SHA"`, 0},
+		{"mutate without -t writes nothing", `crane mutate "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG" --label x=y`, 0},
+		{"pull writes nothing", `crane pull "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG" image.tar`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := findings015(t, "publish:\n  stage: deploy\n  script:\n    - "+tc.cmd+"\n")
+			if len(f) != tc.want {
+				t.Fatalf("want %d findings, got %d: %v", tc.want, len(f), f)
+			}
+		})
+	}
+}

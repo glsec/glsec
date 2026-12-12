@@ -20,7 +20,7 @@ func (r *gl045) ID() string { return "GL045" }
 // releasePushRe matches script lines that push artifacts to a registry or package index.
 var releasePushRe = mustCompilePrefiltered(
 	`\b(?:docker|podman|nerdctl)\s+(?:image\s+)?push\b|\bbuildah\s+push\b|\b` + buildPushPattern + `|\b` + skopeoPushPattern +
-		`|\bcrane\s+push\b` +
+		`|\b` + cranePushPattern +
 		`|\bhelm\s+push\b` +
 		`|\btwine\s+upload\b` +
 		`|\bcargo\s+publish\b` +
