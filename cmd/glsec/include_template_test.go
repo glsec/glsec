@@ -71,3 +71,18 @@ func TestIncludeTemplate_IncludedTwice(t *testing.T) {
 		t.Errorf("GL081 not reported: %v", got)
 	}
 }
+
+// Configuration that comes entirely from a template is GitLab's: a job that
+// only overrides the template job's rules: isn't reported for the template's
+// artifacts:, while its own artifacts: still are (#1580).
+func TestIncludeTemplate_TemplateConfigNotReported(t *testing.T) {
+	const tpl = "include:\n  - template: Jobs/Deploy.gitlab-ci.yml\nproduction:\n  rules:\n    - if: $CI_COMMIT_BRANCH == \"main\"\n"
+	got, _ := scanIncludes(t, map[string]string{".gitlab-ci.yml": tpl})
+	if hasFinding(got, ".gitlab-ci.yml GL005") {
+		t.Errorf("GL005 reported for the template's artifacts: %v", got)
+	}
+	got, _ = scanIncludes(t, map[string]string{".gitlab-ci.yml": tpl + "  artifacts:\n    paths: [out/]\n"})
+	if !hasFinding(got, ".gitlab-ci.yml GL005") {
+		t.Errorf("GL005 not reported for the job's own artifacts: %v", got)
+	}
+}

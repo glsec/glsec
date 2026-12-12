@@ -391,7 +391,7 @@ var prefilterTable = map[string]prefilterLits{
 	"\\bcurl\\b.*\\s(?:-k|--insecure)\\b":                                                        {anyOf: []string{"curl"}},
 	"\\bcurl\\b[^;&|\\n]*\\s(?:-u|--user)(?:\\s+|=)[\"']?[^\\s\"':]*:([^$\\s\"'\\\\][^\\s\"']*)": {anyOf: []string{"curl"}},
 	"\\bdnf\\s+install\\b": {anyOf: []string{"install"}},
-	"\\bdocker(?:\\s+compose|-compose)\\b[^|;&\\n]*\\bup\\b|\\bdocker\\s+stack\\s+deploy\\b|\\bdocker\\s+service\\s+(?:create|update)\\b|\\bkubectl\\s+(?:apply|rollout)\\b|\\bhelm\\s+(?:upgrade|install)\\b|\\bnomad\\s+(?:job\\s+)?run\\b": {anyOf: []string{"compose", "docker", "service", "kubectl", "upgrade", "install", "nomad"}},
+	"\\bdocker(?:\\s+compose|-compose)\\b[^|;&\\n]*\\bup\\b|\\bdocker\\s+stack\\s+deploy\\b|\\bdocker\\s+service\\s+(?:create|update)\\b|\\bkubectl(?:\\s+-[^\\s=]+(?:=\\S+|\\s+[^-\\s]\\S*)?)*\\s+(?:apply|rollout)\\b|\\bhelm\\s+(?:upgrade|install)\\b|\\bnomad\\s+(?:job\\s+)?run\\b": {anyOf: []string{"compose", "docker", "service", "kubectl", "upgrade", "install", "nomad"}},
 	"\\bdocker\\b[^\\n]*--disable-content-trust\\b":                  {anyOf: []string{"--disable-content-trust"}},
 	"\\bdocker\\s+(?:buildx\\s+)?build\\b":                           {anyOf: []string{"docker"}},
 	"\\bdocker\\s+(?:container\\s+)?run\\b":                          {anyOf: []string{"docker"}},

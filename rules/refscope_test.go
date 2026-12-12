@@ -203,16 +203,17 @@ func TestWorkflowRefNameGate(t *testing.T) {
 		src           string
 		protectedOnly bool
 	}{
-		"ref name, MR job":       {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n" + mrJob, false},
-		"default branch, MR job": {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH\n" + mrJob, false},
-		"ref slug, only MRs":     {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_SLUG == \"main\"\ntest:\n  script: [x]\n  only: [merge_requests]\n", false},
-		"ref name, MR template":  {"include:\n  - template: Workflows/MergeRequest-Pipelines.gitlab-ci.yml\nworkflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n", false},
-		"ref name, no MR job":    {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\nb:\n  script: [x]\n", true},
-		"commit branch, MR job":  {"workflow:\n  rules:\n    - if: $CI_COMMIT_BRANCH == \"main\"\n" + mrJob, true},
-		"ref name and protected": {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\" && $CI_COMMIT_REF_PROTECTED == \"true\"\n" + mrJob, true},
-		"ref name and push":      {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\" && $CI_PIPELINE_SOURCE == \"push\"\n" + mrJob, true},
-		"tag":                    {"workflow:\n  rules:\n    - if: $CI_COMMIT_TAG\n" + mrJob, true},
-		"MR never first":         {"workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n      when: never\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n" + mrJob, true},
+		"ref name, MR job":           {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n" + mrJob, false},
+		"default branch, MR job":     {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH\n" + mrJob, false},
+		"ref slug, only MRs":         {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_SLUG == \"main\"\ntest:\n  script: [x]\n  only: [merge_requests]\n", false},
+		"ref name, MR template":      {"include:\n  - template: Workflows/MergeRequest-Pipelines.gitlab-ci.yml\nworkflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n", false},
+		"ref name, no MR job":        {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\nb:\n  script: [x]\n", true},
+		"commit branch, MR job":      {"workflow:\n  rules:\n    - if: $CI_COMMIT_BRANCH == \"main\"\n" + mrJob, true},
+		"ref name and protected":     {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\" && $CI_COMMIT_REF_PROTECTED == \"true\"\n" + mrJob, true},
+		"ref name and push":          {"workflow:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\" && $CI_PIPELINE_SOURCE == \"push\"\n" + mrJob, true},
+		"tag":                        {"workflow:\n  rules:\n    - if: $CI_COMMIT_TAG\n" + mrJob, true},
+		"MR job, workflow drops MRs": {"workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n      when: never\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n" + mrJob, true},
+		"MR never first":             {"workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n      when: never\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n" + mrJob, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var doc yaml.Node

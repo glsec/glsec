@@ -1757,6 +1757,9 @@ func TestGL080_RefNameGate(t *testing.T) {
 		{"plus push source", mrWorkflow + "publish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\" && $CI_PIPELINE_SOURCE == \"push\"\n  script: [npm publish]\n", 0},
 		{"plus tag", mrWorkflow + "publish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\" && $CI_COMMIT_TAG\n  script: [npm publish]\n", 0},
 		{"MR excluded first", mrWorkflow + "publish:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n      when: never\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n  script: [npm publish]\n", 0},
+		{"workflow drops MR pipelines", "workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n      when: never\n    - when: always\ntest:\n  script: [x]\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\npublish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n  script: [npm publish]\n", 0},
+		{"workflow admits same-project MRs only", "workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == \"dev\"\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID\n    - when: never\npublish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n  script: [npm publish]\n", 0},
+		{"workflow admits any MR", "workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == \"push\" && $CI_COMMIT_BRANCH == \"dev\"\n    - if: $CI_PIPELINE_SOURCE == \"merge_request_event\"\n    - when: never\npublish:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n  script: [npm publish]\n", 1},
 		{"not sensitive", mrWorkflow + "lint:\n  rules:\n    - if: $CI_COMMIT_REF_NAME == \"main\"\n  script: [make lint]\n", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

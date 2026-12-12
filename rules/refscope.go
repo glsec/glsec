@@ -1216,6 +1216,9 @@ func workflowExcludesMR(mapping *yaml.Node) bool {
 // MergeRequest-Pipelines workflow template. GitLab runs a fork's merge
 // request pipeline in the parent project only then (#1606).
 func mrPipelinesConfigured(mapping *yaml.Node) bool {
+	if workflowExcludesForkMR(mapping) {
+		return false
+	}
 	if includesMRWorkflowTemplate(mapping) {
 		return true
 	}
@@ -1229,6 +1232,9 @@ func mrPipelinesConfigured(mapping *yaml.Node) bool {
 // pipelines (a merge_request_event rule, only: merge_requests), or the file
 // includes GitLab's MergeRequest-Pipelines workflow template.
 func mrJobConfigured(mapping *yaml.Node) bool {
+	if workflowExcludesForkMR(mapping) {
+		return false
+	}
 	if includesMRWorkflowTemplate(mapping) {
 		return true
 	}
@@ -1244,4 +1250,65 @@ func includesMRWorkflowTemplate(mapping *yaml.Node) bool {
 		}
 	}
 	return false
+}
+
+// workflowExcludesForkMR reports whether workflow:rules keep a fork's merge
+// request pipeline out: a when: never for merge request pipelines comes
+// before any entry such a pipeline can match, and every entry that admits
+// merge request pipelines requires the source project to be this one
+// ($CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID), which a fork's
+// pipeline run in the parent project doesn't meet.
+func workflowExcludesForkMR(mapping *yaml.Node) bool {
+	wf := parser.FindKey(mapping, "workflow")
+	if wf == nil {
+		return false
+	}
+	rules := parser.FindKey(wf, "rules")
+	if rules == nil || rules.Kind != yaml.SequenceNode || len(rules.Content) == 0 {
+		return false
+	}
+	for _, item := range rules.Content {
+		if item.Kind != yaml.MappingNode || parser.IsReference(item) {
+			return false
+		}
+		ifNode := parser.FindKey(item, "if")
+		if ifNode == nil || ifNode.Kind != yaml.ScalarNode {
+			if !ruleExcludes(item) {
+				return false
+			}
+			continue
+		}
+		expr := trimOuterParens(strings.TrimSpace(ifNode.Value))
+		if ruleExcludes(item) {
+			if mrSourceRe.MatchString(expr) {
+				return true
+			}
+			continue
+		}
+		if !outsideMRPipelines(expr) && !requiresSameProject(expr) {
+			return false
+		}
+	}
+	return true
+}
+
+// requiresSameProject reports whether every || alternative of expr has an &&
+// operand that requires the merge request's source project to be this one.
+func requiresSameProject(expr string) bool {
+	alts := splitTopLevel(expr, "||")
+	if alts == nil {
+		return false
+	}
+	for _, alt := range alts {
+		same := false
+		for _, op := range splitTopLevel(trimOuterParens(strings.TrimSpace(alt)), "&&") {
+			if m := mrSameProjectRe.FindStringSubmatch(trimOuterParens(strings.TrimSpace(op))); m != nil && m[1]+m[3] == m[2]+m[4] {
+				same = true
+			}
+		}
+		if !same {
+			return false
+		}
+	}
+	return true
 }
