@@ -4,6 +4,7 @@
 package rules
 
 import (
+	"sort"
 	"strings"
 	"testing"
 
@@ -471,5 +472,17 @@ external:
 	got := GL038.Check(doc.Root, "test.yml")
 	if len(got) != 1 || got[0].Job != "external" || got[0].Line != 10 {
 		t.Fatalf("expected one finding in external on line 10, got %v", got)
+	}
+}
+
+func TestQueryCredentialParams(t *testing.T) {
+	got := QueryCredentialParams()
+	if len(got) != len(queryCredentialParams) || !sort.StringsAreSorted(got) {
+		t.Fatalf("QueryCredentialParams() = %v", got)
+	}
+	for _, n := range got {
+		if !queryCredentialParams[n] {
+			t.Errorf("%q is not a credential parameter", n)
+		}
 	}
 }
