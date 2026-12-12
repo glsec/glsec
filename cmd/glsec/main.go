@@ -1510,6 +1510,12 @@ func collectFindings(doc *parser.Document, path string, cfg *config.Config, gitl
 			if !ok {
 				return f, false
 			}
+			// An embedded GitLab template is context only: the job that
+			// overrides part of it can't change the rest, and the template
+			// on its own is never reported either (#1580).
+			if file, _, ok := doc.ContextOrigin(f.Line); ok && strings.HasPrefix(file, parser.TemplateFilePrefix) {
+				return f, false
+			}
 			f = movedToJob(doc, f, job)
 			if e, ok := sm.Active(at, f.RuleID, now); ok && !skipSuppress {
 				suppressed = append(suppressed, finding.Suppressed{Finding: f, Source: e.Source, Reason: e.Reason, Expires: e.Expiry})

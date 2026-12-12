@@ -42,12 +42,13 @@ var ephemeralTagRe = mustCompilePrefiltered(
 // infrastructure — rather than publishing it for consumers to download. A job
 // that pushes an image and then brings it up (docker compose up, kubectl apply,
 // helm upgrade) is a deployment, not a signable consumer release: nobody
-// downstream verifies a signature on it (#1376).
+// downstream verifies a signature on it (#1376). kubectl takes global flags
+// before the subcommand (kubectl -n prod rollout restart).
 var gl045DeployRe = mustCompilePrefiltered(
 	`\bdocker(?:\s+compose|-compose)\b[^|;&\n]*\bup\b` +
 		`|\bdocker\s+stack\s+deploy\b` +
 		`|\bdocker\s+service\s+(?:create|update)\b` +
-		`|\bkubectl\s+(?:apply|rollout)\b` +
+		`|\bkubectl(?:\s+-[^\s=]+(?:=\S+|\s+[^-\s]\S*)?)*\s+(?:apply|rollout)\b` +
 		`|\bhelm\s+(?:upgrade|install)\b` +
 		`|\bnomad\s+(?:job\s+)?run\b`,
 )
@@ -103,6 +104,7 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 	var findings []finding.Finding
 	in := NewInheritance(doc)
 	fileVars := literalVariables(parser.FindKey(in.mapping, "variables"))
+	signedLater := gl045SignedByLaterJob(in, doc)
 
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
 		if !IsDeployLikeJob(name.Value, job) {
@@ -163,7 +165,7 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 
 		// A job that deploys the artifact it built is not publishing a consumer
 		// release, so there is no signature for a downstream consumer to verify.
-		if pushLine == nil || hasSigning || deploys {
+		if pushLine == nil || hasSigning || deploys || signedLater[name.Value] {
 			return
 		}
 
@@ -179,6 +181,46 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 	})
 
 	return findings
+}
+
+// gl045SignedByLaterJob returns the jobs that a signing job of the file names
+// in needs: or dependencies:. Signing in a job of its own, after the push, is
+// a common layout: cosign sign on the pushed digest in a sign stage.
+func gl045SignedByLaterJob(in *Inheritance, doc *yaml.Node) map[string]bool {
+	signed := map[string]bool{}
+	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
+		if strings.HasPrefix(name.Value, ".") {
+			return
+		}
+		eff := in.Effective(job)
+		signs := false
+		for _, line := range CollectJobScriptLines(eff) {
+			if releaseSigningRe.MatchString(line.Value) {
+				signs = true
+				break
+			}
+		}
+		if !signs {
+			return
+		}
+		for _, key := range []string{"needs", "dependencies"} {
+			list := parser.FindKey(eff, key)
+			if list == nil || list.Kind != yaml.SequenceNode {
+				continue
+			}
+			for _, item := range list.Content {
+				switch item.Kind {
+				case yaml.ScalarNode:
+					signed[item.Value] = true
+				case yaml.MappingNode:
+					if j := parser.FindKey(item, "job"); j != nil && j.Kind == yaml.ScalarNode {
+						signed[j.Value] = true
+					}
+				}
+			}
+		}
+	})
+	return signed
 }
 
 // gl045NotRelease reports a push target that is a per-MR preview, a moving
@@ -263,6 +305,20 @@ var skopeoDestRe = mustCompilePrefiltered(`docker://[^\s|;&"']+`)
 // :latest is a release, whatever the source's tag (#1558 sample). Other push
 // lines are taken whole.
 func gl045PushTarget(line string) string {
+	// crane writes the references craneWrittenRefs names; crane tag SRC TAG
+	// writes SRC's repository with TAG, so `crane tag $CI_REGISTRY_IMAGE/x:sha
+	// latest` is the own registry's :latest.
+	if strings.Contains(line, "crane") {
+		for _, cmd := range shellCommands(line) {
+			words := commandWords(cmd.text)
+			if commandName(words) != "crane" {
+				continue
+			}
+			if refs := craneWrittenRefs(words); len(refs) > 0 {
+				return strings.Join(refs, " ")
+			}
+		}
+	}
 	if !strings.Contains(line, "skopeo") {
 		return line
 	}

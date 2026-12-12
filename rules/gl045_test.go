@@ -352,3 +352,29 @@ func TestGL045_IndirectTargetsAndDisabledJobs(t *testing.T) {
 		})
 	}
 }
+
+// Release sample of 1.31.0: crane tag's separate tag argument, kubectl global
+// flags before the subcommand, and signing in a later job that needs the push.
+func TestGL045_ReleaseSample131(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml string
+		want       int
+	}{
+		{"crane tag own registry latest", "release:\n  stage: release\n  script:\n    - crane tag $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHA latest\n", 0},
+		{"crane tag branch slug", "release:\n  stage: release\n  script:\n    - crane tag $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHA $CI_COMMIT_REF_SLUG\n", 0},
+		{"crane tag version", "release:\n  stage: release\n  script:\n    - crane tag docker.io/acme/app:$CI_COMMIT_SHA v1.2.3\n", 1},
+		{"crane copy to external latest", "release:\n  stage: release\n  script:\n    - crane copy $CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG docker.io/acme/app:latest\n", 1},
+		{"kubectl namespace before rollout", "release:\n  stage: release\n  script:\n    - docker push registry.example.com/app:v1\n    - kubectl -n prod rollout restart deployment/app\n", 0},
+		{"kubectl flag with = before apply", "release:\n  stage: release\n  script:\n    - docker push registry.example.com/app:v1\n    - kubectl --context=prod apply -f k8s/\n", 0},
+		{"kubectl get is no deploy", "release:\n  stage: release\n  script:\n    - docker push registry.example.com/app:v1\n    - kubectl -n prod get pods\n", 1},
+		{"signed in a later job", "release:\n  stage: release\n  script:\n    - docker push registry.example.com/app:v1\nsign:\n  stage: sign\n  needs: [release]\n  script:\n    - cosign sign --yes registry.example.com/app@$DIGEST\n", 0},
+		{"signed in a later job via template", ".sign:\n  script:\n    - cosign sign --yes registry.example.com/app@$DIGEST\nrelease:\n  stage: release\n  script:\n    - docker push registry.example.com/app:v1\nsign:\n  extends: .sign\n  needs:\n    - job: release\n", 0},
+		{"sign job for another push", "release:\n  stage: release\n  script:\n    - docker push registry.example.com/app:v1\nsign:\n  needs: [build]\n  script:\n    - cosign sign --yes registry.example.com/other@$DIGEST\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := findings045(t, tc.yaml); len(got) != tc.want {
+				t.Errorf("got %d findings, want %d: %+v", len(got), tc.want, got)
+			}
+		})
+	}
+}
