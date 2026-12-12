@@ -34,7 +34,7 @@ var releasePushRe = mustCompilePrefiltered(
 // nobody downstream verifies a signature on these (#1100).
 var ephemeralTagRe = mustCompilePrefiltered(
 	`(?i)mr-\$?\{?CI_MERGE_REQUEST|[:=]\s*mr-|\bCI_MERGE_REQUEST_IID\b|\bCI_MERGE_REQUEST_REF_PATH\b` +
-		`|:\$\{?CI_COMMIT_REF_SLUG\}?|:\$\{?CI_COMMIT_REF_NAME\}?` +
+		`|:\$\{?CI_COMMIT_REF_SLUG\}?|:\$\{?CI_COMMIT_REF_NAME\}?|:\$\{?CI_COMMIT_BRANCH\}?(?:$|[^\w$])` +
 		`|--tag[= ]\$?\{?CI_COMMIT_REF_SLUG\}?`,
 )
 
@@ -114,6 +114,10 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 		if mrScopedEnv(parser.FindKey(job, "environment")) {
 			return
 		}
+		// An image pushed by a job that runs only in merge request pipelines
+		// is a preview of the change. A package published there (npm
+		// publish, twine upload) is still a release on its index.
+		mrOnly := runsOnlyInMRPipelines(in, job)
 		// A job disabled by rules: (every entry when: never, also through
 		// extends:) never runs.
 		if rules := in.Key(job, "rules"); rules != nil && rules.Kind == yaml.SequenceNode && onlyNever(rules) {
@@ -149,7 +153,8 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 			delete(vars, name)
 		}
 		for _, line := range lines {
-			if pushLine == nil && releasePushRe.MatchString(line.Value) {
+			if pushLine == nil && releasePushRe.MatchString(line.Value) && !craneRetagsSame(line.Value) &&
+				(!mrOnly || packagePublishRe.MatchString(line.Value)) {
 				if !gl045NotRelease(gl045PushTarget(line.Value), tagOnly) &&
 					!gl045NotRelease(gl045PushTarget(expandVars(line.Value, vars, "", 0)), tagOnly) {
 					pushLine = line
@@ -221,6 +226,32 @@ func gl045SignedByLaterJob(in *Inheritance, doc *yaml.Node) map[string]bool {
 		}
 	})
 	return signed
+}
+
+// packagePublishRe matches a push to a package index rather than an image
+// registry.
+var packagePublishRe = mustCompilePrefiltered(`\b(?:twine\s+upload|cargo\s+publish|npm\s+publish|goreleaser\s+release|helm\s+push)\b`)
+
+// craneRetagsSame reports a crane tag that gives an image the tag it already
+// has (crane tag app:$CI_COMMIT_SHA $CI_COMMIT_SHA): nothing new is published.
+func craneRetagsSame(line string) bool {
+	if !strings.Contains(line, "crane") {
+		return false
+	}
+	for _, cmd := range shellCommands(line) {
+		words := commandWords(cmd.text)
+		if commandName(words) != "crane" {
+			continue
+		}
+		sub, positional, _ := craneArgs(words)
+		if sub != "tag" || len(positional) < 2 {
+			return false
+		}
+		src := positional[0]
+		repo := imageRepository(src)
+		return len(src) > len(repo)+1 && src[len(repo)+1:] == positional[1]
+	}
+	return false
 }
 
 // gl045NotRelease reports a push target that is a per-MR preview, a moving
