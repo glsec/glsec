@@ -21,7 +21,7 @@ go build ./...
 go test ./...
 ```
 
-No code generation — `go build` is all you need. The `Makefile` has shortcuts (`make build`, `make test`, `make lint`).
+`go build` is all you need to build. After adding or changing a rule's patterns, run `go generate ./rules` (see [Performance](#performance)) and commit the regenerated `rules/prefilter_table.go`. The `Makefile` has shortcuts (`make build`, `make test`, `make lint`).
 
 ## Dependencies
 
@@ -262,7 +262,7 @@ A new config key goes into `schema/glsec.schema.json` by hand, with a descriptio
 | Check | Requirement |
 |-------|-------------|
 | ID format | Matches `GL\d{3}` (e.g. `GL089`) and is not registered twice |
-| Fixture | At least one `testdata/fixtures/glnnn-*.yml` (lowercase rule ID as prefix), and the fixtures produce at least one finding for the rule |
+| Fixture | At least one `testdata/fixtures/glnnn-*.yml` (lowercase rule ID as prefix), and the fixtures produce at least one finding for the rule. A `DocumentRule` that needs the file's place in a pipeline (a child pipeline, one a merge request pipeline starts, such as GL098) gets that context from an entry in `fixtureContext` in `rules/consistency_test.go`, which the fixture and doc-example checks apply |
 | OWASP | An entry in `rules/owasp.go`, and a `**OWASP:**` line in `docs/rules/GLNNN.md` naming the same categories |
 | CWE | An entry in `rules/cwe.go`, with the CWE's name in `cweNames` |
 | Rules overview | A `[GLNNN](rules/GLNNN.md)` link in `docs/rules.md`, under the `##` section of the rule's OWASP category |
