@@ -207,7 +207,21 @@ The plugin downloads the glsec release pinned in its [descriptor](../mega-linter
 
 ## Pre-commit hook
 
-glsec ships a [pre-commit](https://pre-commit.com/) hook so `.gitlab-ci.yml` issues are caught before they're pushed. Add this to your `.pre-commit-config.yaml`:
+glsec ships [pre-commit](https://pre-commit.com/) hooks so `.gitlab-ci.yml` issues are caught before they're pushed. The quickest one installs glsec's prebuilt wheel from [PyPI](https://pypi.org/project/glsec/), with neither a Go toolchain nor Docker. Add this to your `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/glsec/glsec-pre-commit
+    rev: v1.31.0
+    hooks:
+      - id: glsec
+```
+
+Then `pre-commit install` once; the hook runs on every commit that touches a matching file. Run it across the whole tree at any time with `pre-commit run glsec --all-files`.
+
+[glsec-pre-commit](https://github.com/glsec/glsec-pre-commit) tags each glsec release on PyPI as `vX.Y.Z`, after checking that every file of it carries the PyPI attestation of glsec's own publishing workflow. Its tags can't be moved or deleted.
+
+This repository has three more variants, for other ways of installing glsec:
 
 ```yaml
 repos:
@@ -217,17 +231,14 @@ repos:
       - id: glsec
 ```
 
-Then `pre-commit install` once; the hook runs on every commit that touches a matching file. Run it across the whole tree at any time with `pre-commit run glsec --all-files`.
-
-Three hook variants are provided — pick the one that fits how you install glsec:
-
-| Hook id | `language` | Use when |
+| Repository and hook id | `language` | Use when |
 |---------|------------|----------|
-| `glsec` | `golang` | Default — pre-commit builds glsec from source at the pinned `rev` (needs a Go toolchain; no separate install). |
-| `glsec-system` | `system` | You already have a `glsec` binary on `PATH` (fastest; version is whatever is installed). |
-| `glsec-docker` | `docker_image` | You'd rather not install anything but Docker — runs `ghcr.io/glsec/glsec` (pin the image version in your own config if reproducibility matters). |
+| `glsec-pre-commit`: `glsec` | `python` | Default — installs the prebuilt wheel from PyPI at the pinned `rev` (no Go toolchain, no Docker). |
+| `glsec`: `glsec` | `golang` | pre-commit builds glsec from source at the pinned `rev` (needs a Go toolchain; no separate install). |
+| `glsec`: `glsec-system` | `system` | You already have a `glsec` binary on `PATH` (fastest; version is whatever is installed). |
+| `glsec`: `glsec-docker` | `docker_image` | You'd rather not install anything but Docker — runs `ghcr.io/glsec/glsec` (pin the image version in your own config if reproducibility matters). |
 
-By default the hook only matches files named `.gitlab-ci.yml`. To also scan custom CI-config names/paths (see `--recursive --name`), override `files:`:
+By default every hook only matches files named `.gitlab-ci.yml`. To also scan custom CI-config names/paths (see `--recursive --name`), override `files:`:
 
 ```yaml
       - id: glsec
