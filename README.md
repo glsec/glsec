@@ -159,7 +159,7 @@ include:
 
 ## Pre-commit hook
 
-glsec ships a [pre-commit](https://pre-commit.com/) hook, as a Go build, for a binary on `PATH` or with Docker. See [Pre-commit hook](docs/ci-integration.md#pre-commit-hook).
+glsec ships [pre-commit](https://pre-commit.com/) hooks: from PyPI through [glsec-pre-commit](https://github.com/glsec/glsec-pre-commit), as a Go build, for a binary on `PATH` or with Docker. See [Pre-commit hook](docs/ci-integration.md#pre-commit-hook).
 
 ## Claude Code plugin
 
@@ -200,7 +200,8 @@ glsec is developed in this repository. The GitLab integrations live on gitlab.co
 
 | Repository | Contents |
 |---|---|
-| [github.com/glsec/glsec](https://github.com/glsec/glsec) | The scanner, its rules and documentation, releases, the container image, the pre-commit hook, the Claude Code and MegaLinter plugins |
+| [github.com/glsec/glsec](https://github.com/glsec/glsec) | The scanner, its rules and documentation, releases, the container image, the pre-commit hooks, the Claude Code and MegaLinter plugins |
+| [github.com/glsec/glsec-pre-commit](https://github.com/glsec/glsec-pre-commit) | The pre-commit hook that installs glsec from PyPI |
 | [gitlab.com/glsec-io/glsec](https://gitlab.com/glsec-io/glsec) | The GitLab CI/CD Catalog component (`glsec` and `glsec-code-quality` templates) |
 | [gitlab.com/glsec-io/examples/component](https://gitlab.com/glsec-io/examples/component) | Example: the Catalog component |
 | [gitlab.com/glsec-io/examples/component-code-quality](https://gitlab.com/glsec-io/examples/component-code-quality) | Example: the component with Code Quality annotations in merge requests |
