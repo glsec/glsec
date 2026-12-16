@@ -164,6 +164,24 @@
     - {step: "A hijacked developer account adds a job to the pipeline.", reason: not-static}
     - {step: "The job sends the pipeline's CI secrets to an attacker-controlled host.", rules: [GL097]}
 
+- id: HashiCorp CI compromise
+  kind: campaign
+  product: GitHub Actions
+  summary: "Hijacked bot accounts pushed jobs that sent CI secrets out and printed them encoded, past log masking."
+  coverage: partial
+  rules:
+    - {rule: GL097, severity: error}
+    - {rule: GL021, severity: warn}
+    - {rule: GL014, severity: warn}
+  reason: not-static
+  note: "glsec reports the planted exfiltration, the encoded log prints and the encoded artifact, not the bot account takeover or the planted test files."
+  steps:
+    - {step: "A hijacked bot account pushes a branch whose pipeline runs a planted job.", reason: not-static}
+    - {step: "The job sends the pipeline's CI secrets to a raw IP, a webhook catcher or a tunnel.", rules: [GL097]}
+    - {step: "The job prints secrets hex or base64 encoded, so log masking does not hide them.", rules: [GL021]}
+    - {step: "The job writes secrets encoded into a file that a short-lived artifact uploads.", rules: [GL014]}
+    - {step: "Merge requests run the project's test jobs with attacker-supplied test files.", reason: not-static}
+
 - id: Shai-Hulud
   kind: campaign
   product: npm
