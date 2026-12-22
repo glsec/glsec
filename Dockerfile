@@ -16,6 +16,11 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o glsec ./cmd/glsec
 
 FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+# alpine:3.25 has not been rebuilt since the busybox fix for CVE-2026-124747
+# landed in v3.25/main; drop this once the base image ships busybox 1.38.0-r12
+# or later.
+# hadolint ignore=DL3017
+RUN apk --no-cache upgrade
 COPY --from=builder /build/glsec /usr/local/bin/glsec
 
 # ARGs do not cross build stages, so re-declare them here for the LABELs
