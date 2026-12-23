@@ -21,7 +21,7 @@ var builtinTemplates embed.FS
 
 // TemplateSource is the gitlab-org/gitlab commit the embedded templates were
 // copied from.
-const TemplateSource = "b0d217382d72b3694ad9ed1be6b84bde54ae09fa"
+const TemplateSource = "15af5bd0bfafcade390c1308a3764adbe0b621d0"
 
 // TemplateFilePrefix starts the File of a document read from an embedded
 // template, so findings on its configuration say where it comes from.

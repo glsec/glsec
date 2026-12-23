@@ -118,12 +118,6 @@
         return 0
       }
 
-      _ac_fail_conflict() {
-        if [ "$_ac_status" = 409 ]; then
-          _ac_fail "Artifact Central login: the job's user is in more than one Artifact Central organization, which CI/CD jobs don't support yet. See https://gitlab.com/gitlab-org/gitlab/-/work_items/636235."
-        fi
-      }
-
       if [ -n "${ARTIFACT_CENTRAL_ID_TOKEN:-}" ]; then
         _ac_exchange "Authorization: Bearer ${ARTIFACT_CENTRAL_ID_TOKEN}"
       else
@@ -133,19 +127,17 @@
       fi
 
       if [ -z "$_ac_token" ]; then
-        _ac_fail_conflict
         if [ "${ARTIFACT_CENTRAL_REQUIRE_BUILD_ATTRIBUTION:-}" = "true" ]; then
           _ac_fail "Artifact Central login: ID token exchange failed (${_ac_reason}) and ARTIFACT_CENTRAL_REQUIRE_BUILD_ATTRIBUTION is \"true\"."
         fi
         _ac_warn "ID token exchange failed (${_ac_reason}). Using CI_JOB_TOKEN: artifacts this job publishes have no build attribution. To fail instead, set ARTIFACT_CENTRAL_REQUIRE_BUILD_ATTRIBUTION to \"true\"."
         _ac_exchange "JOB-TOKEN: ${CI_JOB_TOKEN:-}"
         if [ -z "$_ac_token" ]; then
-          _ac_fail_conflict
           _ac_fail "Artifact Central login: CI_JOB_TOKEN exchange failed (${_ac_reason})."
         fi
       fi
 
       export ARTIFACT_CENTRAL_TOKEN="$_ac_token"
       unset _ac_token _ac_status _ac_reason _ac_expires_in
-      unset -f _ac_warn _ac_fail _ac_curl _ac_json_string _ac_exchange _ac_fail_conflict
+      unset -f _ac_warn _ac_fail _ac_curl _ac_json_string _ac_exchange
       if [ "$_ac_xtrace" = true ]; then unset _ac_xtrace; set -x; else unset _ac_xtrace; fi
