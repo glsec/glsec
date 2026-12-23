@@ -46,7 +46,7 @@ var (
 	// should not send: request/webhook catchers, tunnels, and OAST/interaction
 	// services. None is a service a project publishes releases to. Matched on
 	// the host itself (own domain or any subdomain), case-insensitively.
-	gl097DropPointRe = mustCompilePrefiltered(`(?i)(?:^|\.)(?:webhook\.site|requestbin\.(?:com|net)|requestcatcher\.com|pipedream\.net|ngrok\.io|ngrok-free\.app|trycloudflare\.com|loca\.lt|lhr\.life|localhost\.run|serveo\.net|interact\.sh|oast\.(?:pro|live|site|fun|me)|burpcollaborator\.net|beeceptor\.com)$`)
+	gl097DropPointRe = mustCompilePrefiltered(`(?i)(?:^|\.)(?:webhook\.site|requestbin\.(?:com|net)|requestcatcher\.com|pipedream\.net|ngrok\.(?:io|app|dev)|ngrok-free\.(?:app|dev)|trycloudflare\.com|loca\.lt|lhr\.life|localhost\.run|serveo\.net|interact\.sh|oast\.(?:pro|live|site|fun|me)|burpcollaborator\.net|beeceptor\.com)$`)
 
 	gl097CGNAT *net.IPNet
 )
