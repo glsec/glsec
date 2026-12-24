@@ -224,6 +224,7 @@ Shared helpers live in `rules/helpers.go` and `rules/shell.go` (and `runsInherit
 | `EachScriptBlockPerJob` / `EachScriptLinePerJob` | The same, visiting a shared sequence once per job, for rules whose result depends on the job; cache per-line work with `nodeMemo` |
 | `EachScriptLine(doc, file, fn)` | Calls `fn` for every script line in the document |
 | `CollectJobScriptLines(job)` | All scalar script lines of a single job |
+| `in.WithDefaultScripts(job, view)` / `in.EffectiveScripts(job)` | The job (or its `Effective`) with the `before_script`, `after_script` and `hooks:` it takes from `default:` or the top level, leaving out shell functions it never calls: pass the result to `CollectJobScriptLines` so a rule sees what the job runs |
 | `shellCommands(item)` | Splits a script item into simple commands, respecting quotes, escapes, comments and here-documents |
 | `commandWords(text)` / `commandName(words)` | The words of a command without keywords, assignments, `env` and quotes, and the base name of the program it runs |
 | `commandEnvironment(text)` | A command's assignments by scope: `local` ones before a program apply to that command only, `persistent` ones (`export X=1`, or a command of assignments only) to the commands after it in the same shell |

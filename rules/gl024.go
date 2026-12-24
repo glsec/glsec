@@ -43,7 +43,7 @@ func (r *gl024) Check(doc *yaml.Node, file string) []finding.Finding {
 		var first *yaml.Node
 		var firstLine gl024Line
 		count := 0
-		for _, l := range CollectJobScriptLines(job) {
+		for _, l := range inherit.ownLinesFirst(job) {
 			res := memo.get(l, func() gl024Line { return gl024Scan(l.Value) })
 			if res.count > 0 && first == nil {
 				first, firstLine = l, res

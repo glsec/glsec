@@ -127,12 +127,13 @@ func localCloneSource(words []string) bool {
 
 func (r *gl026) Check(doc *yaml.Node, file string) []finding.Finding {
 	var findings []finding.Finding
+	in := NewInheritance(doc)
 	// What each line says on its own, cached for lines shared through an
 	// anchor (#766). Only the bare-clone finding depends on the job.
 	facts := nodeMemo[gl026Facts]{}
 
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
-		lines := CollectJobScriptLines(job)
+		lines := CollectJobScriptLines(in.WithDefaultScripts(job, job))
 		if len(lines) == 0 {
 			return
 		}

@@ -227,6 +227,7 @@ var prefilterTable = map[string]prefilterLits{
 	"(?m)(?:^|[;&|({]|\\$\\()\\s*(?:(?:export|env|declare|local|readonly)\\s+(?:-\\w+\\s+)*)?(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*AWS_SECRET_ACCESS_KEY\\s*=":                                                                                                                                                                         {anyOf: []string{"AWS_SECRET_ACCESS_KEY"}},
 	"(?m)\\bbun\\s+(?:install|i)(?:\\s+--?[\\w=@./:-]+)*\\s*(?:$|[|&;#\"')])":                                                                                         {anyOf: []string{"bun"}},
 	"(?m)\\bfor\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+in\\b[^;\\n]*?/proc/(?:\\*|\\[0-9\\]\\*|\\$\\{?[A-Za-z_][A-Za-z0-9_]*\\}?|[0-9]+|self|\\$\\$)/environ":                 {anyOf: []string{"/environ"}},
+	"(?m)^[ \\t]*(?:function[ \\t]+([A-Za-z_][\\w-]*)(?:[ \\t]*\\(\\))?|([A-Za-z_][\\w-]*)[ \\t]*\\(\\))[ \\t]*\\{":                                                   {anyOf: []string{"function", "()"}},
 	"(?m)^[ \\t]*cat\\s+<<-?\\s*(?:'([^']+)'|\"([^\"]+)\"|\\\\?([A-Za-z_][A-Za-z0-9_.-]*))\\s*(?:>>?\\s*(\\S+)|\\|\\s*tee\\s+(?:(?:-a|--append)\\s+)?(\\S+))[ \\t]*$": {anyOf: []string{"cat"}},
 	"(?s)\\belif\\s+(!?\\s*(?:\\[\\[?|test\\b|echo\\b)[^;\\n]*?)\\s*(?:;|\\n)\\s*then\\b":                                                                             {anyOf: []string{"elif"}},
 	"(?s)\\bif\\s+(!?\\s*(?:\\[\\[?|test\\b|echo\\b)[^;\\n]*?)\\s*(?:;|\\n)\\s*then\\b(.*?)(?:\\belse\\b(.*?))?\\bfi\\b":                                              {anyOf: []string{"then"}},

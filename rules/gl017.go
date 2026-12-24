@@ -82,7 +82,7 @@ var deployVerbRe = mustCompilePrefiltered(
 // jobScriptDeploys reports whether the job's effective script (its own and any
 // inherited via extends:) runs a command that ships or publishes something.
 func jobScriptDeploys(in *Inheritance, job *yaml.Node) bool {
-	for _, line := range CollectJobScriptLines(in.Effective(job)) {
+	for _, line := range CollectJobScriptLines(in.EffectiveScripts(job)) {
 		if lineDeploys(line.Value) {
 			return true
 		}

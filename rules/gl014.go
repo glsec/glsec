@@ -93,7 +93,7 @@ func (r *gl014) Check(doc *yaml.Node, file string) []finding.Finding {
 			if len(findings) > before {
 				return
 			}
-			if f := checkSecretFiles(name, job, artifacts, cache, in, raw, file); f != nil {
+			if f := checkSecretFiles(name, in.WithDefaultScripts(raw, job), artifacts, cache, in, raw, file); f != nil {
 				findings = append(findings, *f)
 			}
 		}()

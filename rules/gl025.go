@@ -35,12 +35,13 @@ var urlEncodedArgRe = mustCompilePrefiltered(`--data-urlencode(?:=|\s+)(?:"[^"]*
 
 func (r *gl025) Check(doc *yaml.Node, file string) []finding.Finding {
 	var findings []finding.Finding
+	in := NewInheritance(doc)
 	// An item shared by several jobs through an anchor is checked once (#766).
 	seen := map[*yaml.Node]bool{}
 
 	aliases := newUserAliases(doc)
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
-		for _, l := range CollectJobScriptLines(job) {
+		for _, l := range CollectJobScriptLines(in.WithDefaultScripts(job, job)) {
 			if seen[l] {
 				continue
 			}

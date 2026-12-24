@@ -71,7 +71,7 @@ func (r *gl005) Check(doc *yaml.Node, file string) []finding.Finding {
 	}
 
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
-		findings = append(findings, checkPagesPublish(name.Value, job, file)...)
+		findings = append(findings, checkPagesPublish(name.Value, in.WithDefaultScripts(job, job), file)...)
 		// Paths are checked where they are written, templates included.
 		if own := parser.FindKey(job, "artifacts"); own != nil {
 			var plans []string
@@ -158,7 +158,7 @@ func checkArtifactPaths(doc *yaml.Node, in *Inheritance, node *yaml.Node, file s
 // scan found in plain text (#1296). --redact=0 redacts nothing.
 func unredactedScanReports(in *Inheritance, job *yaml.Node) []string {
 	var reports []string
-	for _, line := range CollectJobScriptLines(in.Effective(job)) {
+	for _, line := range CollectJobScriptLines(in.EffectiveScripts(job)) {
 		if !strings.Contains(line.Value, "gitleaks") {
 			continue
 		}
@@ -215,7 +215,7 @@ var planTools = map[string]bool{"terraform": true, "tofu": true, "terragrunt": t
 // rather than matched against a name table (#1485).
 func savedPlans(in *Inheritance, job *yaml.Node) []string {
 	var plans []string
-	for _, line := range CollectJobScriptLines(in.Effective(job)) {
+	for _, line := range CollectJobScriptLines(in.EffectiveScripts(job)) {
 		if !strings.Contains(line.Value, "plan") || !strings.Contains(line.Value, "-out") {
 			continue
 		}
