@@ -63,6 +63,10 @@ const maxExtendsDepth = 11
 type Inheritance struct {
 	mapping *yaml.Node
 	jobs    map[string]*yaml.Node
+	hidden  map[*yaml.Node]bool
+	// defaultScripts reports a before_script, after_script or hooks: under
+	// default: or at the top level, which WithDefaultScripts adds to jobs.
+	defaultScripts bool
 }
 
 func NewInheritance(doc *yaml.Node) *Inheritance {
@@ -74,9 +78,277 @@ func NewInheritance(doc *yaml.Node) *Inheritance {
 			if _, ok := in.jobs[name]; !ok {
 				in.jobs[name] = mapping.Content[i+1]
 			}
+			if strings.HasPrefix(name, ".") {
+				if in.hidden == nil {
+					in.hidden = map[*yaml.Node]bool{}
+				}
+				in.hidden[mapping.Content[i+1]] = true
+			}
+		}
+		def := parser.FindKey(mapping, "default")
+		for _, key := range defaultScriptKeys {
+			if def != nil && parser.FindKey(def, key) != nil || key != "hooks" && in.jobs[key] != nil {
+				in.defaultScripts = true
+			}
 		}
 	}
 	return in
+}
+
+// defaultScriptKeys are the script keywords a job takes from default:, and
+// apart from hooks: also from the deprecated top-level keywords.
+var defaultScriptKeys = []string{"before_script", "after_script", "hooks"}
+
+// WithDefaultScripts returns view, the job or its Effective, with the
+// before_script, after_script and hooks: the job takes from default: or the
+// top level added, for rules that read the job's script lines (#1640). GitLab
+// runs them in every job that doesn't set its own, here or in a template it
+// extends, and doesn't leave them out through inherit:default. A hidden job
+// doesn't run, so it gets none; the jobs that extend it do. view is returned
+// as is when nothing is added.
+func (in *Inheritance) WithDefaultScripts(job, view *yaml.Node) *yaml.Node {
+	if !in.defaultScripts || view == nil || view.Kind != yaml.MappingNode || in.hidden[job] || parser.FindKey(view, "trigger") != nil {
+		return view
+	}
+	def := parser.FindKey(in.mapping, "default")
+	var add []*yaml.Node
+	for _, key := range defaultScriptKeys {
+		if own := parser.FindKey(view, key); own != nil && !isNullNode(own) {
+			continue
+		}
+		v := in.Key(job, key)
+		if v == nil || (def == nil || v != parser.FindKey(def, key)) && (key == "hooks" || v != in.jobs[key]) {
+			continue
+		}
+		add = append(add, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, v)
+	}
+	if add == nil {
+		return view
+	}
+	dropUncalledFunctions(view, add)
+	out := &yaml.Node{Kind: view.Kind, Tag: view.Tag, Line: view.Line, Column: view.Column, Style: view.Style}
+	out.Content = make([]*yaml.Node, 0, len(view.Content)+len(add))
+	for i := 0; i+1 < len(view.Content); i += 2 {
+		if isNullNode(view.Content[i+1]) && parser.FindKey(&yaml.Node{Kind: yaml.MappingNode, Content: add}, view.Content[i].Value) != nil {
+			continue
+		}
+		out.Content = append(out.Content, view.Content[i], view.Content[i+1])
+	}
+	out.Content = append(out.Content, add...)
+	return out
+}
+
+// shellFunctionRe matches a shell function definition: name() { or
+// function name {.
+var shellFunctionRe = mustCompilePrefiltered(`(?m)^[ \t]*(?:function[ \t]+([A-Za-z_][\w-]*)(?:[ \t]*\(\))?|([A-Za-z_][\w-]*)[ \t]*\(\))[ \t]*\{`)
+
+// dropUncalledFunctions replaces the inherited script blocks in add, a list
+// of key and value nodes, with copies whose items leave out the shell
+// functions the job never calls. An inherited before_script is often a
+// library of functions for all jobs, and a function only runs where a job
+// calls it: a deploy function defined for one job doesn't make every job a
+// deploy job (#1640). A function counts as called when its name stands as a
+// word in a line of the job, in inherited text outside a function, or in a
+// called function. Each left-out function keeps its line breaks, so the
+// lines reported after it stay where they are.
+func dropUncalledFunctions(view *yaml.Node, add []*yaml.Node) {
+	type fn struct {
+		name       string
+		start, end int // the definition through its closing brace
+	}
+	funcs := map[*yaml.Node][]fn{}
+	for i := 1; i < len(add); i += 2 {
+		if !isScriptList(add[i]) {
+			continue
+		}
+		for _, item := range add[i].Content {
+			if item.Kind != yaml.ScalarNode || !strings.Contains(item.Value, "{") ||
+				!strings.Contains(item.Value, "()") && !strings.Contains(item.Value, "function") {
+				continue
+			}
+			for _, m := range shellFunctionRe.FindAllStringSubmatchIndex(item.Value, -1) {
+				if fs := funcs[item]; len(fs) > 0 && m[0] < fs[len(fs)-1].end {
+					continue // nested in the previous function
+				}
+				end := braceEnd(item.Value, m[1]-1)
+				if end < 0 {
+					delete(funcs, item) // not read reliably: keep the item whole
+					break
+				}
+				name := ""
+				if m[2] >= 0 {
+					name = item.Value[m[2]:m[3]]
+				} else {
+					name = item.Value[m[4]:m[5]]
+				}
+				funcs[item] = append(funcs[item], fn{name, m[0], end})
+			}
+		}
+	}
+	if len(funcs) == 0 {
+		return
+	}
+	// The text outside any function: the job's lines and the inherited
+	// lines with their functions cut out.
+	var outside []string
+	for _, l := range CollectJobScriptLines(view) {
+		outside = append(outside, l.Value)
+	}
+	for i := 1; i < len(add); i += 2 {
+		if !isScriptList(add[i]) {
+			continue
+		}
+		for _, item := range add[i].Content {
+			rest, at := "", 0
+			for _, f := range funcs[item] {
+				rest += item.Value[at:f.start] + "\n"
+				at = f.end
+			}
+			outside = append(outside, rest+item.Value[at:])
+		}
+	}
+	called := map[string]bool{}
+	usedBy := func(f fn) bool {
+		for _, t := range outside {
+			if nameUses(t, f.name, 1) > 0 {
+				return true
+			}
+		}
+		for item, gs := range funcs {
+			for _, g := range gs {
+				if called[g.name] && g.name != f.name && nameUses(item.Value[g.start:g.end], f.name, 1) > 0 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, fs := range funcs {
+			for _, f := range fs {
+				if !called[f.name] && usedBy(f) {
+					called[f.name], changed = true, true
+				}
+			}
+		}
+	}
+	for i := 1; i < len(add); i += 2 {
+		block := add[i]
+		if !isScriptList(block) {
+			continue
+		}
+		var kept []*yaml.Node
+		changed := false
+		for _, item := range block.Content {
+			text, at := "", 0
+			for _, f := range funcs[item] {
+				if !called[f.name] {
+					text += item.Value[at:f.start] + strings.Repeat("\n", strings.Count(item.Value[f.start:f.end], "\n"))
+					at = f.end
+				}
+			}
+			if at == 0 {
+				kept = append(kept, item)
+				continue
+			}
+			changed = true
+			text += item.Value[at:]
+			if strings.TrimSpace(text) == "" {
+				continue
+			}
+			cut := *item
+			cut.Value = text
+			kept = append(kept, &cut)
+		}
+		if changed {
+			add[i] = &yaml.Node{Kind: block.Kind, Tag: block.Tag, Line: block.Line, Column: block.Column, Style: block.Style, Content: kept}
+		}
+	}
+}
+
+// braceEnd returns the index after the brace that closes the one at open in
+// a shell script, skipping quoted text and comments, or -1 when it doesn't
+// close.
+func braceEnd(s string, open int) int {
+	depth := 0
+	for i := open; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '\\':
+			i++
+		case c == '\'':
+			j := strings.IndexByte(s[i+1:], '\'')
+			if j < 0 {
+				return -1
+			}
+			i += j + 1
+		case c == '"':
+			for i++; i < len(s) && s[i] != '"'; i++ {
+				if s[i] == '\\' {
+					i++
+				}
+			}
+		case c == '#' && (i == 0 || s[i-1] == ' ' || s[i-1] == '\t' || s[i-1] == '\n'):
+			j := strings.IndexByte(s[i:], '\n')
+			if j < 0 {
+				return -1
+			}
+			i += j
+		case c == '{':
+			depth++
+		case c == '}':
+			if depth--; depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return -1
+}
+
+// nameUses counts the places, up to max, where name stands in text as a
+// word of its own: not inside a longer name such as name_2 or my-name.
+func nameUses(text, name string, max int) int {
+	n := 0
+	for i := strings.Index(text, name); i >= 0 && n < max; {
+		end := i + len(name)
+		if (i == 0 || !isWordByte(text[i-1])) && (end == len(text) || !isWordByte(text[end])) {
+			n++
+		}
+		next := strings.Index(text[end:], name)
+		if next < 0 {
+			break
+		}
+		i = end + next
+	}
+	return n
+}
+
+// ownLinesFirst returns the job's script lines followed by those it takes
+// from default: or the top level, for a rule that reports one line per job:
+// a line in the job stays the one reported when an inherited block has one
+// too (#1640).
+func (in *Inheritance) ownLinesFirst(job *yaml.Node) []*yaml.Node {
+	lines := CollectJobScriptLines(job)
+	view := in.WithDefaultScripts(job, job)
+	if view == job {
+		return lines
+	}
+	own := make(map[*yaml.Node]bool, len(lines))
+	for _, l := range lines {
+		own[l] = true
+	}
+	for _, l := range CollectJobScriptLines(view) {
+		if !own[l] {
+			lines = append(lines, l)
+		}
+	}
+	return lines
+}
+
+// EffectiveScripts is the job's Effective with the script blocks it takes
+// from default: or the top level (#1640).
+func (in *Inheritance) EffectiveScripts(job *yaml.Node) *yaml.Node {
+	return in.WithDefaultScripts(job, in.Effective(job))
 }
 
 // IncludedOverride reports whether job can only be a partial override of a

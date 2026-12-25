@@ -124,9 +124,16 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 			return
 		}
 
-		lines := CollectJobScriptLines(job)
+		lines := CollectJobScriptLines(in.WithDefaultScripts(job, job))
 		if len(lines) == 0 {
 			return
+		}
+		// An inherited before_script is often a library of shell functions
+		// for all jobs: a deploy function defined there says nothing about
+		// what this job runs (#1640).
+		own := map[*yaml.Node]bool{}
+		for _, l := range CollectJobScriptLines(job) {
+			own[l] = true
 		}
 
 		var pushLine *yaml.Node
@@ -163,7 +170,7 @@ func (r *gl045) Check(doc *yaml.Node, file string) []finding.Finding {
 			if releaseSigningRe.MatchString(line.Value) {
 				hasSigning = true
 			}
-			if gl045DeployRe.MatchString(line.Value) {
+			if own[line] && gl045DeployRe.MatchString(line.Value) {
 				deploys = true
 			}
 		}
@@ -197,7 +204,7 @@ func gl045SignedByLaterJob(in *Inheritance, doc *yaml.Node) map[string]bool {
 		if strings.HasPrefix(name.Value, ".") {
 			return
 		}
-		eff := in.Effective(job)
+		eff := in.EffectiveScripts(job)
 		signs := false
 		for _, line := range CollectJobScriptLines(eff) {
 			if releaseSigningRe.MatchString(line.Value) {

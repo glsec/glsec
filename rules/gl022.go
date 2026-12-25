@@ -258,12 +258,13 @@ var npmAuditFixForce = mustCompilePrefiltered(`\bnpm\s+audit\s+fix\b(?:\s+-{1,2}
 
 func (r *gl022) Check(doc *yaml.Node, file string) []finding.Finding {
 	var findings []finding.Finding
+	in := NewInheritance(doc)
 
 	// A script line shared by several jobs through an anchor is checked
 	// once; the other jobs' findings would be merged by finding.Dedupe.
 	seen := map[*yaml.Node]bool{}
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
-		lines := CollectJobScriptLines(job)
+		lines := CollectJobScriptLines(in.WithDefaultScripts(job, job))
 		for _, l := range lines {
 			if seen[l] {
 				continue

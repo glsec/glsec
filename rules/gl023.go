@@ -114,7 +114,7 @@ func (r *gl023) Check(doc *yaml.Node, file string) []finding.Finding {
 	facts := nodeMemo[lineFacts]{}
 
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
-		lines := CollectJobScriptLines(job)
+		lines := CollectJobScriptLines(in.WithDefaultScripts(job, job))
 		// GitLab merges a job's variables: with those inherited through
 		// extends:, so a job's own variables: block (for an unrelated key) does
 		// not drop an inherited BUNDLE_FROZEN. Check every block in the chain,

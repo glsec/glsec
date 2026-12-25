@@ -25,13 +25,16 @@ var checksumRe = mustCompilePrefiltered(`\b(?:sha(?:256|512|1|224|384)sum|shasum
 
 func (r *gl020) Check(doc *yaml.Node, file string) []finding.Finding {
 	var findings []finding.Finding
+	in := NewInheritance(doc)
 
 	download := nodeMemo[int]{} // item line of the first saved download, or -1
 	checksum := nodeMemo[bool]{}
 	compares := nodeMemo[[]string]{}
 
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
-		lines := CollectJobScriptLines(job)
+		// The job's own lines come first, so a download in the job is still
+		// the one reported when an inherited before_script downloads too.
+		lines := in.ownLinesFirst(job)
 
 		// The first command that saves a download to disk.
 		downloadLine, downloadCol := 0, 0

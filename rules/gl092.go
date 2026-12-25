@@ -47,7 +47,7 @@ func (r *gl092) Check(doc *yaml.Node, file string) []finding.Finding {
 			return
 		}
 		var words [][]string
-		for _, line := range CollectJobScriptLines(in.Effective(job)) {
+		for _, line := range CollectJobScriptLines(in.EffectiveScripts(job)) {
 			for _, cmd := range shellCommands(line.Value) {
 				words = append(words, commandWords(cmd.text))
 			}
