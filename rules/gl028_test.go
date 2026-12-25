@@ -18,6 +18,28 @@ func TestGL028(t *testing.T) {
 		wantMessage string
 	}{
 		{
+			name: "untracked true under default:",
+			yaml: `default:
+  artifacts:
+    untracked: true
+build:
+  script: [make build]
+test:
+  script: [make test]`,
+			wantHits: 1,
+		},
+		{
+			name: "untracked true under default: with a sensitive exclude",
+			yaml: `default:
+  artifacts:
+    untracked: true
+    exclude:
+      - "**/.env"
+build:
+  script: [make build]`,
+			wantHits: 0,
+		},
+		{
 			name: "untracked true without restriction",
 			yaml: `build:
   script:
