@@ -273,6 +273,26 @@ build:
       aud: "https://sts.amazonaws.com"
   script: [make]
 `},
+		{"trigger job does not inherit default id_tokens", `
+default:
+  id_tokens:
+    MY_TOKEN:
+      aud: "https://gitlab.com"
+child:
+  trigger:
+    include: child.yml
+`},
+		{"trigger through extends does not inherit default id_tokens", `
+default:
+  id_tokens:
+    MY_TOKEN:
+      aud: "https://gitlab.com"
+.trigger_template:
+  trigger:
+    include: child.yml
+child:
+  extends: .trigger_template
+`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if f := findings009(t, tc.yaml); len(f) != 0 {

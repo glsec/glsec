@@ -455,6 +455,26 @@ deploy:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script: [./deploy.sh]
 `},
+		{"trigger job does not inherit default id_tokens", `
+default:
+  id_tokens:
+    MY_TOKEN:
+      aud: "https://sts.amazonaws.com"
+child:
+  trigger:
+    include: child.yml
+`},
+		{"trigger through extends does not inherit default id_tokens", `
+default:
+  id_tokens:
+    MY_TOKEN:
+      aud: "https://sts.amazonaws.com"
+.trigger_template:
+  trigger:
+    include: child.yml
+child:
+  extends: .trigger_template
+`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if f := findings081(t, tc.yaml); len(f) != 0 {

@@ -426,6 +426,12 @@ func (in *Inheritance) idTokens(job *yaml.Node) (*yaml.Node, bool) {
 		return nil, false
 	}
 	if def := parser.FindKey(in.mapping, "default"); def != nil && parser.FindKey(def, "id_tokens") == v {
+		// A trigger job accepts only a limited set of keywords and
+		// id_tokens is not one of them, so it never receives a token
+		// from default: (#1644 review).
+		if in.Key(job, "trigger") != nil {
+			return nil, false
+		}
 		return v, true
 	}
 	return v, false
