@@ -416,6 +416,21 @@ func (in *Inheritance) Key(job *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
+// idTokens returns the id_tokens: mapping that applies to job, resolved
+// through Key so a token set under default: reaches every job that inherits
+// it (#1637), and whether it came from default: rather than the job or a
+// template it extends.
+func (in *Inheritance) idTokens(job *yaml.Node) (*yaml.Node, bool) {
+	v := in.Key(job, "id_tokens")
+	if v == nil || v.Kind != yaml.MappingNode {
+		return nil, false
+	}
+	if def := parser.FindKey(in.mapping, "default"); def != nil && parser.FindKey(def, "id_tokens") == v {
+		return v, true
+	}
+	return v, false
+}
+
 func (in *Inheritance) extendedKey(job *yaml.Node, key string, depth int, seen map[*yaml.Node]bool) *yaml.Node {
 	if job == nil || job.Kind != yaml.MappingNode || seen[job] {
 		return nil

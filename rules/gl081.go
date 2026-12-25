@@ -75,7 +75,8 @@ func (r *gl081) check(doc *yaml.Node, file string, ctx docContext) []finding.Fin
 		}
 		// A base in another file may hold the guard or the credential: skip
 		// the job. A chain within this file is merged in.
-		if (!in.Has(job, "id_tokens") && !in.Has(job, "identity")) || !in.ExtendsResolved(job) || in.IncludedOverride(job) {
+		tokens, fromDefault := in.idTokens(job)
+		if (tokens == nil && !in.Has(job, "identity")) || !in.ExtendsResolved(job) || in.IncludedOverride(job) {
 			return
 		}
 		job = in.Effective(job)
@@ -83,7 +84,7 @@ func (r *gl081) check(doc *yaml.Node, file string, ctx docContext) []finding.Fin
 		if rulesMalformed(parser.FindKey(job, "rules")) {
 			return
 		}
-		cred := jobCredential(job)
+		cred := jobCredential(job, tokens)
 		if cred == credNone {
 			return
 		}
@@ -92,7 +93,7 @@ func (r *gl081) check(doc *yaml.Node, file string, ctx docContext) []finding.Fin
 		// only: merge_requests) lets any MR mint the token, even one that is
 		// otherwise an "effective" restriction on some other ref.
 		if jobAdmitsMR(job) {
-			findings = append(findings, r.finding(name, job, file, cred, gl081ReasonAdmits, ""))
+			findings = append(findings, r.finding(name, job, tokens, fromDefault, file, cred, gl081ReasonAdmits, ""))
 			return
 		}
 
@@ -101,7 +102,7 @@ func (r *gl081) check(doc *yaml.Node, file string, ctx docContext) []finding.Fin
 		// effective guard (restricted to a protected ref, tag, or branch) is
 		// accepted.
 		if jobGuardState(job) != guardEffective {
-			findings = append(findings, r.finding(name, job, file, cred, gl081ReasonUnguarded, ""))
+			findings = append(findings, r.finding(name, job, tokens, fromDefault, file, cred, gl081ReasonUnguarded, ""))
 			return
 		}
 		// A guard is no restriction when one of its rules: entries matches
@@ -112,15 +113,10 @@ func (r *gl081) check(doc *yaml.Node, file string, ctx docContext) []finding.Fin
 			if isRefNameGate(why) {
 				reason = gl081ReasonRefName
 			}
-			findings = append(findings, r.finding(name, job, file, cred, reason, why))
+			findings = append(findings, r.finding(name, job, tokens, fromDefault, file, cred, reason, why))
 		}
 	})
 	return findings
-}
-
-func hasIDTokens(job *yaml.Node) bool {
-	t := parser.FindKey(job, "id_tokens")
-	return t != nil && t.Kind == yaml.MappingNode
 }
 
 type gl081Credential int
@@ -133,8 +129,8 @@ const (
 	credIdentity
 )
 
-func jobCredential(job *yaml.Node) gl081Credential {
-	if hasIDTokens(job) {
+func jobCredential(job, tokens *yaml.Node) gl081Credential {
+	if tokens != nil {
 		return credIDTokens
 	}
 	if id := parser.FindKey(job, "identity"); id != nil && id.Kind == yaml.ScalarNode && id.Value != "" {
@@ -156,7 +152,7 @@ const (
 	gl081ReasonRefName
 )
 
-func (r *gl081) finding(name, job *yaml.Node, file string, cred gl081Credential, reason gl081Reason, entry string) finding.Finding {
+func (r *gl081) finding(name, job, tokens *yaml.Node, fromDefault bool, file string, cred gl081Credential, reason gl081Reason, entry string) finding.Finding {
 	f := finding.Finding{
 		RuleID:   "GL081",
 		Severity: finding.Warn,
@@ -172,16 +168,16 @@ func (r *gl081) finding(name, job *yaml.Node, file string, cred gl081Credential,
 		f.Message = gl081IdentityMessage(name.Value, reason, entry)
 		return f
 	}
-	open, restricted := r.tokens(job)
+	open, restricted := r.tokens(tokens)
 	if len(open) == 0 && len(restricted) > 0 {
 		f.Severity = finding.Info
-		f.Message = gl081RestrictedMessage(name.Value, restricted, reason, entry)
+		f.Message = gl081RestrictedMessage(name.Value, restricted, fromDefault, reason, entry)
 		return f
 	}
 	if len(open) == 0 {
 		open = restricted
 	}
-	f.Message = gl081TokenMessage(name.Value, open, reason, entry)
+	f.Message = gl081TokenMessage(name.Value, open, fromDefault, reason, entry)
 	return f
 }
 
@@ -189,8 +185,7 @@ func (r *gl081) finding(name, job *yaml.Node, file string, cred gl081Credential,
 // hasn't declared restricted and those whose every aud: is declared. An aud:
 // built from a variable, or a token without one, can't be matched and counts
 // as not declared.
-func (r *gl081) tokens(job *yaml.Node) (open, restricted []string) {
-	t := parser.FindKey(job, "id_tokens")
+func (r *gl081) tokens(t *yaml.Node) (open, restricted []string) {
 	if t == nil || t.Kind != yaml.MappingNode {
 		return nil, nil
 	}
@@ -261,32 +256,40 @@ func gl081IdentityMessage(job string, reason gl081Reason, entry string) string {
 	)
 }
 
-func gl081TokenMessage(job string, tokens []string, reason gl081Reason, entry string) string {
+func gl081TokenMessage(job string, tokens []string, fromDefault bool, reason gl081Reason, entry string) string {
+	source := "id_tokens:"
+	if fromDefault {
+		source = "id_tokens: in default:"
+	}
 	if reason == gl081ReasonRefName {
 		return fmt.Sprintf(
-			"job %q issues OIDC %s (id_tokens:), but its rules: entry %s — a maintainer who runs a fork merge request's pipeline in this project mints a cloud-federating token for the fork's code; compare $CI_COMMIT_BRANCH, which merge request pipelines don't set, and condition the cloud trust policy on the ref_protected claim",
-			job, tokenList(tokens), entry,
+			"job %q issues OIDC %s (%s), but its rules: entry %s — a maintainer who runs a fork merge request's pipeline in this project mints a cloud-federating token for the fork's code; compare $CI_COMMIT_BRANCH, which merge request pipelines don't set, and condition the cloud trust policy on the ref_protected claim",
+			job, tokenList(tokens), source, entry,
 		)
 	}
 	if reason == gl081ReasonOpenEntry {
 		return fmt.Sprintf(
-			"job %q issues OIDC %s (id_tokens:), but its rules: entry %s — any branch can mint a cloud-federating token; restrict every rules: entry that runs the job to protected refs and condition the cloud trust policy on the ref_protected claim",
-			job, tokenList(tokens), entry,
+			"job %q issues OIDC %s (%s), but its rules: entry %s — any branch can mint a cloud-federating token; restrict every rules: entry that runs the job to protected refs and condition the cloud trust policy on the ref_protected claim",
+			job, tokenList(tokens), source, entry,
 		)
 	}
 	if reason == gl081ReasonAdmits {
 		return fmt.Sprintf(
-			"job %q issues OIDC %s (id_tokens:) and its guard admits merge_request_event — any merge request can mint a cloud-federating token; restrict the job to protected refs and condition the cloud trust policy on the ref_protected claim",
-			job, tokenList(tokens),
+			"job %q issues OIDC %s (%s) and its guard admits merge_request_event — any merge request can mint a cloud-federating token; restrict the job to protected refs and condition the cloud trust policy on the ref_protected claim",
+			job, tokenList(tokens), source,
 		)
 	}
 	return fmt.Sprintf(
-		"job %q issues OIDC %s (id_tokens:) with no guard restricting $CI_PIPELINE_SOURCE or the ref — any branch or merge request can mint a cloud-federating token; add a rules:if that restricts to protected refs and condition the cloud trust policy on the ref_protected claim",
-		job, tokenList(tokens),
+		"job %q issues OIDC %s (%s) with no guard restricting $CI_PIPELINE_SOURCE or the ref — any branch or merge request can mint a cloud-federating token; add a rules:if that restricts to protected refs and condition the cloud trust policy on the ref_protected claim",
+		job, tokenList(tokens), source,
 	)
 }
 
-func gl081RestrictedMessage(job string, tokens []string, reason gl081Reason, entry string) string {
+func gl081RestrictedMessage(job string, tokens []string, fromDefault bool, reason gl081Reason, entry string) string {
+	source := "id_tokens:"
+	if fromDefault {
+		source = "id_tokens: in default:"
+	}
 	where := "with no guard restricting $CI_PIPELINE_SOURCE or the ref"
 	switch reason {
 	case gl081ReasonAdmits:
@@ -299,7 +302,7 @@ func gl081RestrictedMessage(job string, tokens []string, reason gl081Reason, ent
 		it = "them"
 	}
 	return fmt.Sprintf(
-		"job %q issues OIDC %s (id_tokens:) %s, but every audience is listed in restricted_oidc_audiences — any branch or merge request can mint %s by design; make sure the cloud side grants %s no more than read access, and that what %s reads (such as Terraform state) holds no secrets",
-		job, tokenList(tokens), where, it, it, it,
+		"job %q issues OIDC %s (%s) %s, but every audience is listed in restricted_oidc_audiences — any branch or merge request can mint %s by design; make sure the cloud side grants %s no more than read access, and that what %s reads (such as Terraform state) holds no secrets",
+		job, tokenList(tokens), source, where, it, it, it,
 	)
 }

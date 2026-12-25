@@ -4,6 +4,7 @@
 package rules
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/glsec/glsec/internal/finding"
@@ -213,6 +214,69 @@ publish:
 		t.Run(name, func(t *testing.T) {
 			if f := findings009(t, y); len(f) != 1 {
 				t.Errorf("expected 1 finding, got %d", len(f))
+			}
+		})
+	}
+}
+
+func TestGL009_DefaultIDTokens(t *testing.T) {
+	f := findings009(t, `
+default:
+  id_tokens:
+    TOKEN:
+      aud: "https://gitlab.com"
+build:
+  script: [make]
+test:
+  script: [make test]
+`)
+	if len(f) != 2 {
+		t.Fatalf("expected one finding per job inheriting from default:, got %d: %v", len(f), f)
+	}
+	for _, finding := range f {
+		if !strings.Contains(finding.Message, "inherited from default:") {
+			t.Errorf("message %q should say the token is inherited from default:", finding.Message)
+		}
+	}
+}
+
+func TestGL009_DefaultIDTokensNotInherited(t *testing.T) {
+	for _, tc := range []struct{ name, yaml string }{
+		{"inherit default false", `
+default:
+  id_tokens:
+    TOKEN:
+      aud: "https://gitlab.com"
+build:
+  inherit:
+    default: false
+  script: [make]
+`},
+		{"inherit list without id_tokens", `
+default:
+  id_tokens:
+    TOKEN:
+      aud: "https://gitlab.com"
+build:
+  inherit:
+    default: [image]
+  script: [make]
+`},
+		{"own id_tokens override default", `
+default:
+  id_tokens:
+    TOKEN:
+      aud: "https://gitlab.com"
+build:
+  id_tokens:
+    TOKEN:
+      aud: "https://sts.amazonaws.com"
+  script: [make]
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if f := findings009(t, tc.yaml); len(f) != 0 {
+				t.Errorf("expected no finding, got %v", f)
 			}
 		})
 	}

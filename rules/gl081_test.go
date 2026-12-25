@@ -401,3 +401,65 @@ deploy:
 		t.Fatalf("expected no finding for $CI_COMMIT_BRANCH, got %v", f)
 	}
 }
+
+func TestGL081_DefaultIDTokens(t *testing.T) {
+	f := findings081(t, `
+default:
+  id_tokens:
+    GITLAB_OIDC_TOKEN:
+      aud: https://gitlab.com
+build:
+  script: [make]
+test:
+  script: [make test]
+`)
+	if len(f) != 2 {
+		t.Fatalf("expected one finding per job inheriting from default:, got %d: %v", len(f), f)
+	}
+	for _, finding := range f {
+		if !strings.Contains(finding.Message, "id_tokens: in default:") {
+			t.Errorf("message %q should say the token comes from default:", finding.Message)
+		}
+	}
+}
+
+func TestGL081_DefaultIDTokensClean(t *testing.T) {
+	for _, tc := range []struct{ name, yaml string }{
+		{"inherit default false", `
+default:
+  id_tokens:
+    TOKEN:
+      aud: https://sts.amazonaws.com
+build:
+  inherit:
+    default: false
+  script: [make]
+`},
+		{"inherit list without id_tokens", `
+default:
+  id_tokens:
+    TOKEN:
+      aud: https://sts.amazonaws.com
+build:
+  inherit:
+    default: [image]
+  script: [make]
+`},
+		{"guarded job", `
+default:
+  id_tokens:
+    TOKEN:
+      aud: https://sts.amazonaws.com
+deploy:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script: [./deploy.sh]
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if f := findings081(t, tc.yaml); len(f) != 0 {
+				t.Errorf("expected no finding, got %v", f)
+			}
+		})
+	}
+}

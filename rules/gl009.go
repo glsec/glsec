@@ -22,9 +22,15 @@ func (r *gl009) ID() string { return "GL009" }
 func (r *gl009) Check(doc *yaml.Node, file string) []finding.Finding {
 	var findings []finding.Finding
 
+	in := NewInheritance(doc)
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
-		idTokens := parser.FindKey(job, "id_tokens")
-		if idTokens == nil || idTokens.Kind != yaml.MappingNode {
+		idTokens, fromDefault := in.idTokens(job)
+		if idTokens == nil {
+			return
+		}
+		// A hidden job never runs, so a token it only inherits from
+		// default: is reported on each real job instead.
+		if fromDefault && strings.HasPrefix(name.Value, ".") {
 			return
 		}
 		// Each key is a token name, each value is a mapping with an aud: key.
@@ -37,8 +43,14 @@ func (r *gl009) Check(doc *yaml.Node, file string) []finding.Finding {
 			if audNode == nil || isTokenExchange(tokenDef) {
 				continue
 			}
-			for _, f := range checkAudNode(audNode, file) {
+			for _, f := range checkAudNode(audNode, file, fromDefault) {
 				f.Job = name.Value
+				if fromDefault {
+					// Report at the job, not the shared default: line, so
+					// each inheriting job gets its own finding that can be
+					// suppressed on its own (#1637).
+					f.Line, f.Col = name.Line, name.Column
+				}
 				findings = append(findings, f)
 			}
 		}
@@ -56,17 +68,17 @@ func isTokenExchange(tokenDef *yaml.Node) bool {
 	return ta != nil && ta.Kind == yaml.ScalarNode && ta.Value != ""
 }
 
-func checkAudNode(node *yaml.Node, file string) []finding.Finding {
+func checkAudNode(node *yaml.Node, file string, fromDefault bool) []finding.Finding {
 	switch node.Kind {
 	case yaml.ScalarNode:
 		if isOverbroad(node.Value) {
-			return []finding.Finding{overbroad(node.Value, node.Line, node.Column, file)}
+			return []finding.Finding{overbroad(node.Value, node.Line, node.Column, file, fromDefault)}
 		}
 	case yaml.SequenceNode:
 		var findings []finding.Finding
 		for _, item := range node.Content {
 			if item.Kind == yaml.ScalarNode && isOverbroad(item.Value) {
-				findings = append(findings, overbroad(item.Value, item.Line, item.Column, file))
+				findings = append(findings, overbroad(item.Value, item.Line, item.Column, file, fromDefault))
 			}
 		}
 		return findings
@@ -91,13 +103,17 @@ func isOverbroad(aud string) bool {
 	return len(labels) >= 2 && labels[0] == "gitlab"
 }
 
-func overbroad(aud string, line, col int, file string) finding.Finding {
+func overbroad(aud string, line, col int, file string, fromDefault bool) finding.Finding {
+	source := ""
+	if fromDefault {
+		source = ", inherited from default:,"
+	}
 	return finding.Finding{
 		RuleID:   "GL009",
 		Severity: finding.Warn,
 		Message: fmt.Sprintf(
-			"id_token audience %q is a GitLab instance URL — use a service-specific audience (e.g. https://sts.amazonaws.com) to limit token acceptance to the intended cloud service",
-			aud,
+			"id_token audience %q%s is a GitLab instance URL — use a service-specific audience (e.g. https://sts.amazonaws.com) to limit token acceptance to the intended cloud service",
+			aud, source,
 		),
 		File: file,
 		Line: line,

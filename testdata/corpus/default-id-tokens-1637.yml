@@ -1,0 +1,16 @@
+# #1637: id_tokens under default: reaches every inheriting job; GL009 and
+# GL081 report it per job. The opted-out and guarded jobs stay clean.
+default:
+  id_tokens:
+    TOKEN:
+      aud: https://gitlab.com
+build:
+  script: [make]
+opted-out:
+  inherit:
+    default: false
+  script: [make]
+guarded:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script: [make]
