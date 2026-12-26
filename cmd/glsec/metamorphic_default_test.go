@@ -106,10 +106,7 @@ func TestMetamorphicDefault(t *testing.T) {
 
 // knownDefaultDifferences lists "transform/rule" pairs that fire differently
 // for a known reason, with the issue that fixes it.
-var knownDefaultDifferences = map[string]string{
-	"hoist-into-default/GL009": "id_tokens: under default: is not read yet (#1637)",
-	"hoist-into-default/GL081": "id_tokens: under default: is not read yet (#1637)",
-}
+var knownDefaultDifferences = map[string]string{}
 
 // firingDiff returns, per rule and severity, the ones that fire in only one
 // of the two lists: removed ones in orig only, added ones in got only. Job
