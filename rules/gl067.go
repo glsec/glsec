@@ -27,9 +27,33 @@ const officialAnalyzerRegistry = "registry.gitlab.com"
 // reference. Repointing any of them off the official registry substitutes the
 // scanner the same way SECURE_ANALYZERS_PREFIX does.
 var analyzerImageVars = map[string]bool{
-	"SAST_ANALYZER_IMAGE": true,
-	"DS_ANALYZER_IMAGE":   true,
-	"CS_ANALYZER_IMAGE":   true,
+	"SAST_ANALYZER_IMAGE":    true,
+	"DS_ANALYZER_IMAGE":      true,
+	"CS_ANALYZER_IMAGE":      true,
+	"SECRETS_ANALYZER_IMAGE": true,
+	"GSS_ANALYZER_IMAGE":     true,
+	"CS_SCANNER_IMAGE":       true,
+}
+
+// dsImageInputs are the image inputs of the dependency scanning v2 template
+// and component: the analyzer prefix and the images of the resolution jobs
+// whose output the analyzer scans.
+var dsImageInputs = []string{"analyzer_image_prefix", "maven_resolution_image", "python_resolution_image", "gradle_resolution_image"}
+
+// analyzerImageTemplateInputs maps a GitLab template that takes its analyzer
+// images as spec:inputs to those inputs.
+var analyzerImageTemplateInputs = map[string][]string{
+	"Jobs/Dependency-Scanning.v2.gitlab-ci.yml": dsImageInputs,
+}
+
+// analyzerImageComponentInputs maps GitLab's own security components, by
+// their path under the instance, to their analyzer image inputs.
+var analyzerImageComponentInputs = map[string][]string{
+	"components/secret-detection/secret-detection":     {"image_prefix"},
+	"components/sast/sast":                             {"image_prefix"},
+	"components/sast/iac-sast":                         {"image_prefix"},
+	"components/container-scanning/container-scanning": {"analyzer_image"},
+	"components/dependency-scanning/main":              dsImageInputs,
 }
 
 func (r *gl067) Check(doc *yaml.Node, file string) []finding.Finding {
@@ -40,8 +64,74 @@ func (r *gl067) Check(doc *yaml.Node, file string) []finding.Finding {
 			findings = append(findings, f)
 		}
 	})
-
+	eachIncludeItem(doc, func(item *yaml.Node, job string) {
+		for _, f := range r.checkInputs(item, file) {
+			f.Job = job
+			findings = append(findings, f)
+		}
+	})
 	return findings
+}
+
+// checkInputs reports an analyzer image input of a GitLab security template
+// or component include that points off the official registry (#1636).
+func (r *gl067) checkInputs(item *yaml.Node, file string) []finding.Finding {
+	if item.Kind != yaml.MappingNode {
+		return nil
+	}
+	inputs := parser.FindKey(item, "inputs")
+	if inputs == nil || inputs.Kind != yaml.MappingNode {
+		return nil
+	}
+	var names []string
+	var source string
+	if t := parser.FindKey(item, "template"); t != nil && t.Kind == yaml.ScalarNode {
+		name := strings.TrimPrefix(strings.TrimSpace(t.Value), "/")
+		names, source = analyzerImageTemplateInputs[name], "template "+name
+	} else if c := parser.FindKey(item, "component"); c != nil && c.Kind == yaml.ScalarNode {
+		if path, ok := gitlabComponentPath(c.Value); ok {
+			names, source = analyzerImageComponentInputs[path], "component "+path
+		}
+	}
+	var findings []finding.Finding
+	for _, name := range names {
+		v := parser.FindKey(inputs, name)
+		if v == nil || v.Kind != yaml.ScalarNode {
+			continue
+		}
+		host, off := analyzerOffOfficialRegistry(v.Value)
+		if !off {
+			continue
+		}
+		findings = append(findings, finding.Finding{
+			RuleID:   "GL067",
+			Severity: finding.Warn,
+			Message:  fmt.Sprintf("input %s of the %s points the managed-scan analyzer image at registry %q instead of the default %s — the scan job would run an unverified image", name, source, host, officialAnalyzerRegistry),
+			File:     file,
+			Line:     v.Line,
+			Col:      v.Column,
+		})
+	}
+	return findings
+}
+
+// gitlabComponentPath returns the path of a component include without its
+// host and version, when the host is gitlab.com or the pipeline's own
+// instance. A component of the same name on another host is not GitLab's.
+func gitlabComponentPath(ref string) (string, bool) {
+	ref = strings.TrimSpace(ref)
+	if at := strings.LastIndex(ref, "@"); at >= 0 {
+		ref = ref[:at]
+	}
+	host, path, ok := strings.Cut(ref, "/")
+	if !ok {
+		return "", false
+	}
+	switch strings.ToLower(host) {
+	case "gitlab.com", "$ci_server_fqdn", "${ci_server_fqdn}", "$ci_server_host", "${ci_server_host}":
+		return path, true
+	}
+	return "", false
 }
 
 func (r *gl067) checkVariables(node *yaml.Node, file string) []finding.Finding {
