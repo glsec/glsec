@@ -55,7 +55,7 @@ Mutable references that allow silent substitution of images, templates, or packa
 | [GL026](rules/GL026.md) | `warn`  | `git clone`/`checkout` uses a mutable ref (branch or tag) instead of a pinned commit SHA |
 | [GL064](rules/GL064.md) | `warn`  | `include: component:` path is one edit from a popular component under a different namespace (typosquat) |
 | [GL069](rules/GL069.md) | `warn`  | Package/image signature/auth verification bypassed (`apt --allow-unauthenticated`, `[trusted=yes]`, `apk --allow-untrusted`, `dnf --nogpgcheck`, `gpgcheck=0`, `zypper --no-gpg-checks`, pacman `SigLevel = Never`, `GOSUMDB=off`, `DOCKER_CONTENT_TRUST=0`) |
-| [GL072](rules/GL072.md) | `warn`  | `needs:project` cross-project artifact download with a mutable branch or variable `ref:` — the consumed artifacts can be poisoned |
+| [GL072](rules/GL072.md) | `warn`  | Cross-project artifact download (`needs:project` or the job artifacts API) from a branch or variable `ref` — the consumed artifacts can be poisoned |
 | [GL075](rules/GL075.md) | `warn`  | `include:` source (project / component / remote) not on the opt-in `allowed_include_sources` allowlist — provenance check complementing GL003's pinning |
 | [GL079](rules/GL079.md) | `warn`  | `pip install --extra-index-url` adds a public index alongside the default — highest version wins across indexes, enabling dependency confusion |
 | [GL090](rules/GL090.md) | `warn`  | Package publish job also runs dependency install code (`npm ci` + `npm publish`, `pip install -r` + `twine upload`, `bundle install` + `gem push`) — a dependency's install script or source build runs with the publish token |
