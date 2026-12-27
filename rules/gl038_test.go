@@ -168,6 +168,78 @@ job:
 			wantHits: 0,
 		},
 		{
+			name: "service from top-level services — no finding (#1648)",
+			yaml: `services:
+  - name: mysql:8.4
+    alias: mysql
+test:
+  image: php:8.3
+  script:
+    - mysql -h mysql -u root -pci-only -e "SELECT 1"`,
+			wantHits: 0,
+		},
+		{
+			name: "top-level services left out by inherit default false — still flagged (#1648)",
+			yaml: `services:
+  - name: mysql:8.4
+    alias: mysql
+test:
+  inherit:
+    default: false
+  script:
+    - mysql -h mysql -u root -pci-only -e "SELECT 1"`,
+			wantHits: 1,
+		},
+		{
+			name: "default services win over top-level services (#1648)",
+			yaml: `services:
+  - name: mysql:8.4
+    alias: mysql
+default:
+  services:
+    - postgres:16
+test:
+  script:
+    - mysql -h mysql -u root -pci-only -e "SELECT 1"`,
+			wantHits: 1,
+		},
+		{
+			name: "own services replace default services — still flagged (#1648)",
+			yaml: `default:
+  services:
+    - name: mysql:8.0
+      alias: mysql
+job:
+  services:
+    - postgres:16
+  script:
+    - mysql -h mysql -u root -pci-only -e "SELECT 1"`,
+			wantHits: 1,
+		},
+		{
+			name: "own services through extends replace top-level services — still flagged (#1648)",
+			yaml: `services:
+  - name: mysql:8.4
+    alias: mysql
+.base:
+  services:
+    - postgres:16
+job:
+  extends: .base
+  script:
+    - mysql -h mysql -u root -pci-only -e "SELECT 1"`,
+			wantHits: 1,
+		},
+		{
+			name: "host not among the top-level services — still flagged (#1648)",
+			yaml: `services:
+  - postgres:16
+job:
+  script:
+    - mysql -h db.example.com -u root -pci-only -e "SELECT 1"`,
+			wantHits: 1,
+		},
+		{
 			name: "127.0.0.1 target without services — still flagged",
 			yaml: `job:
   script:
