@@ -40,12 +40,36 @@ func (r *gl007) Check(doc *yaml.Node, file string) []finding.Finding {
 	findings = append(findings, checkImageVarInjection(parser.FindKey(mapping, "image"), file, globalVars, nil, nil)...)
 	findings = append(findings, checkServicesVarInjection(parser.FindKey(mapping, "services"), file, globalVars, nil, nil)...)
 
-	if def := parser.FindKey(mapping, "default"); def != nil {
-		findings = append(findings, checkImageVarInjection(parser.FindKey(def, "image"), file, globalVars, nil, nil)...)
-		findings = append(findings, checkServicesVarInjection(parser.FindKey(def, "services"), file, globalVars, nil, nil)...)
+	in := NewInheritance(doc)
+	// default: image and services are expanded in each job that runs with
+	// them, with that job's variables (#1647). Identical results at the
+	// default: line are merged by finding.Dedupe.
+	for _, key := range []string{"image", "services"} {
+		check := checkImageVarInjection
+		if key == "services" {
+			check = checkServicesVarInjection
+		}
+		value, names, jobs := in.DefaultValueUsers(key)
+		if value == nil {
+			continue
+		}
+		if len(jobs) == 0 {
+			findings = append(findings, check(value, file, globalVars, nil, nil)...)
+			continue
+		}
+		for i, job := range jobs {
+			var jobVars, eff *yaml.Node
+			if in.ExtendsResolved(job) {
+				eff = in.Effective(job)
+				jobVars = parser.FindKey(eff, "variables")
+			}
+			for _, f := range check(value, file, globalVars, jobVars, eff) {
+				f.Job = names[i].Value
+				findings = append(findings, f)
+			}
+		}
 	}
 
-	in := NewInheritance(doc)
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
 		// variables: and parallel: from extends: templates apply too (#1529).
 		eff := in.Effective(job)

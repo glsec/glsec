@@ -53,12 +53,35 @@ func (r *gl001) CheckWithSpec(spec, doc *yaml.Node, file string) []finding.Findi
 	findings = append(findings, r.checkImageNode(parser.FindKey(mapping, "image"), file, resolveGlobal)...)
 	findings = append(findings, r.checkServicesNode(parser.FindKey(mapping, "services"), file, resolveGlobal)...)
 
-	if def := parser.FindKey(mapping, "default"); def != nil {
-		findings = append(findings, r.checkImageNode(parser.FindKey(def, "image"), file, resolveGlobal)...)
-		findings = append(findings, r.checkServicesNode(parser.FindKey(def, "services"), file, resolveGlobal)...)
+	in := NewInheritance(doc)
+	// default: image and services are expanded in each job that runs with
+	// them, with that job's variables (#1647). Identical results at the
+	// default: line are merged by finding.Dedupe.
+	for _, key := range []string{"image", "services"} {
+		check := r.checkImageNode
+		if key == "services" {
+			check = r.checkServicesNode
+		}
+		value, names, jobs := in.DefaultValueUsers(key)
+		if value == nil {
+			continue
+		}
+		if len(jobs) == 0 {
+			findings = append(findings, check(value, file, resolveGlobal)...)
+			continue
+		}
+		for i, job := range jobs {
+			resolve := resolveGlobal
+			if in.ExtendsResolved(job) {
+				resolve = jobVarResolver(in, names[i].Value, withoutKey(in.Effective(job), "extends"), resolveGlobal)
+			}
+			for _, f := range check(value, file, resolve) {
+				f.Job = names[i].Value
+				findings = append(findings, f)
+			}
+		}
 	}
 
-	in := NewInheritance(doc)
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
 		resolve := jobVarResolver(in, name.Value, job, resolveGlobal)
 		for _, f := range r.checkImageNode(parser.FindKey(job, "image"), file, resolve) {
@@ -454,3 +477,19 @@ func imageTag(ref string) string {
 // IsMutableImageTag reports whether tag is a well-known moving tag such as
 // latest or stable. The pipeline inventory uses it to mark images (#830).
 func IsMutableImageTag(tag string) bool { return mutableTags[tag] }
+
+// withoutKey returns a shallow copy of the mapping n without key, or n itself
+// when it has no such key.
+func withoutKey(n *yaml.Node, key string) *yaml.Node {
+	if n == nil || parser.FindKey(n, key) == nil {
+		return n
+	}
+	out := *n
+	out.Content = nil
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value != key {
+			out.Content = append(out.Content, n.Content[i], n.Content[i+1])
+		}
+	}
+	return &out
+}
