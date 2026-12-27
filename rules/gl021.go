@@ -52,11 +52,14 @@ func (r *gl021) Check(doc *yaml.Node, file string) []finding.Finding {
 	in := NewInheritance(doc)
 
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
+		// The before_script, after_script and hooks the job takes from
+		// default: or the top level run in it too (#1646).
+		view := in.WithDefaultScripts(job, job)
 		scriptNodes := []*yaml.Node{
-			parser.FindKey(job, "before_script"),
-			parser.FindKey(job, "script"),
-			parser.FindKey(job, "after_script"),
-			hookScriptNode(job),
+			parser.FindKey(view, "before_script"),
+			parser.FindKey(view, "script"),
+			parser.FindKey(view, "after_script"),
+			hookScriptNode(view),
 		}
 		scriptNodes = append(scriptNodes, parser.RunStepBlocks(job)...)
 		for _, node := range scriptNodes {
