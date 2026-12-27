@@ -649,3 +649,93 @@ func TestGL021_HarmlessCredentialFilePrints(t *testing.T) {
 		})
 	}
 }
+
+func TestGL021DefaultScripts(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml string
+		want       int
+	}{
+		{"default after_script", `
+default:
+  after_script:
+    - echo "$DEPLOY_TOKEN"
+job:
+  script: [make]
+`, 1},
+		{"default hooks", `
+default:
+  hooks:
+    pre_get_sources_script:
+      - echo "$DEPLOY_TOKEN"
+job:
+  script: [make]
+`, 1},
+		{"reported once for several jobs", `
+default:
+  before_script:
+    - echo "$DEPLOY_TOKEN"
+a:
+  script: [make]
+b:
+  script: [make test]
+`, 1},
+		{"own before_script replaces default", `
+default:
+  before_script:
+    - echo "$DEPLOY_TOKEN"
+job:
+  before_script: [make deps]
+  script: [make]
+`, 0},
+		{"inherit list without before_script", `
+default:
+  before_script:
+    - echo "$DEPLOY_TOKEN"
+job:
+  inherit:
+    default: [image]
+  script: [make]
+`, 0},
+		{"template before_script replaces default", `
+default:
+  before_script:
+    - echo "$DEPLOY_TOKEN"
+.base:
+  before_script: [make deps]
+job:
+  extends: .base
+  script: [make]
+`, 0},
+		{"uncalled function in default", `
+default:
+  before_script:
+    - |
+      show() {
+        echo "$DEPLOY_TOKEN"
+      }
+job:
+  script: [make]
+`, 0},
+		{"called function in default", `
+default:
+  before_script:
+    - |
+      show() {
+        echo "$DEPLOY_TOKEN"
+      }
+job:
+  script: [show]
+`, 1},
+		{"no jobs", `
+default:
+  before_script:
+    - echo "$DEPLOY_TOKEN"
+`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if f := checkRule(t, GL021, tc.yaml); len(f) != tc.want {
+				t.Errorf("want %d findings, got %d: %v", tc.want, len(f), f)
+			}
+		})
+	}
+}

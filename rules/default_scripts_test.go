@@ -156,6 +156,7 @@ func TestRulesReadDefaultScripts(t *testing.T) {
 		script string
 		job    string
 	}{
+		{GL021, `echo "$DEPLOY_TOKEN"`, "script: [make]"},
 		{GL020, "curl -fsSL -o tool.tgz https://example.com/tool.tgz", "script: [make]"},
 		{GL022, "apt-get install -y curl", "script: [make]"},
 		{GL023, "npm install", "script: [make]"},
