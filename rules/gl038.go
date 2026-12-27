@@ -106,27 +106,38 @@ func (r *gl038) Check(doc *yaml.Node, file string) []finding.Finding {
 // containers are reachable under: the explicit alias: of each service,
 // plus the image-derived hostnames of a service without an alias (see
 // imageHosts; e.g. mysql:8.0 is reachable as mysql). Services from the
-// job's extends: chain and from default: are included. The second return
+// job's extends: chain are included; when it sets none, those from
+// default: or the top-level services:. The second return
 // value reports, per job, whether the job has any services at all: only
 // a job with services can put them on localhost (see targetsOwnService).
 func jobServiceAliases(doc *yaml.Node, in *Inheritance) (map[string]map[string]bool, map[string]bool) {
 	out := map[string]map[string]bool{}
 	hasServices := map[string]bool{}
 	mapping := parser.Unwrap(doc)
+	// default: services, else the deprecated top-level services:, which
+	// GitLab applies the same way (#1648).
 	var defServices *yaml.Node
 	if def := parser.FindKey(mapping, "default"); def != nil {
 		defServices = parser.FindKey(def, "services")
 	}
+	if defServices == nil || isNullNode(defServices) {
+		defServices = parser.FindKey(mapping, "services")
+	}
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
 		hosts := map[string]bool{}
 		has := false
+		own := false
 		for _, services := range in.Chain(job, "services") {
+			if services != nil && !isNullNode(services) {
+				own = true
+			}
 			if services != nil && services.Kind == yaml.SequenceNode && len(services.Content) > 0 {
 				has = true
 			}
 			collectServiceHosts(services, hosts)
 		}
-		if defServices != nil && in.Inherits(job, "default", "services") {
+		// A job's own services: replace the inherited ones.
+		if !own && defServices != nil && in.Inherits(job, "default", "services") {
 			if defServices.Kind == yaml.SequenceNode && len(defServices.Content) > 0 {
 				has = true
 			}
