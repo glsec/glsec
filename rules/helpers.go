@@ -345,6 +345,30 @@ func (in *Inheritance) ownLinesFirst(job *yaml.Node) []*yaml.Node {
 	return lines
 }
 
+// DefaultValueUsers returns the value of key under default: and the jobs
+// that run with it: visible jobs that neither set key themselves or through
+// extends: nor leave it out through inherit:default. A trigger job takes no
+// image or services, so it is left out. GitLab expands variables in that
+// value per job, with the job's own variables (#1647).
+func (in *Inheritance) DefaultValueUsers(key string) (value *yaml.Node, names, jobs []*yaml.Node) {
+	def := parser.FindKey(in.mapping, "default")
+	if def == nil {
+		return nil, nil, nil
+	}
+	value = parser.FindKey(def, key)
+	if value == nil || isNullNode(value) {
+		return nil, nil, nil
+	}
+	parser.EachJob(in.mapping, func(name, job *yaml.Node) {
+		if in.hidden[job] || in.Key(job, "trigger") != nil || in.Key(job, key) != value {
+			return
+		}
+		names = append(names, name)
+		jobs = append(jobs, job)
+	})
+	return value, names, jobs
+}
+
 // EffectiveScripts is the job's Effective with the script blocks it takes
 // from default: or the top level (#1640).
 func (in *Inheritance) EffectiveScripts(job *yaml.Node) *yaml.Node {
