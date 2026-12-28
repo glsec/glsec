@@ -284,9 +284,27 @@ func printedSecret(line string) (name string, printed, viaEncoder bool) {
 		if name, printed, viaEncoder, decided := childScriptPrintsSecret(line); decided {
 			return name, printed, viaEncoder
 		}
+		// The child script prints nothing by its own analysis, so only the
+		// rest of the line is left to check: read from outside, a ( … ) | cmd
+		// in the quoted script looks like a bare print (#1653).
+		line = blankChildScript(line)
 	}
 
 	return printedSecretDirect(line)
+}
+
+// blankChildScript blanks the script a line hands to a child shell, when it
+// appears in the line as written.
+func blankChildScript(line string) string {
+	script, ok := childPrintScript(line)
+	if !ok || script == "" {
+		return line
+	}
+	k := strings.Index(line, script)
+	if k < 0 {
+		return line
+	}
+	return line[:k] + strings.Repeat(" ", len(script)) + line[k+len(script):]
 }
 
 // childScriptPrintsSecret reports a secret printed by the script a
@@ -413,7 +431,11 @@ func printedSecretDirect(line string) (name string, printed, viaEncoder bool) {
 		}
 		// Inside a { …; } group or ( … ) subshell whose output is redirected
 		// or piped after the closing bracket (#982).
-		if groupOutputDiverted(s, start) {
+		if diverted, pipeAt := groupDiversion(s, start); diverted {
+			// A group piped into tee or an encoder still reaches the log.
+			if pipeAt >= 0 && pipedSecretReachesLog(s, separators, pipeAt) {
+				return varRefText(s[start:end]), true, true
+			}
 			continue
 		}
 		// Output piped into another command is normally not logged — the
@@ -622,10 +644,6 @@ func varRefText(ref string) string {
 	return ref
 }
 
-// groupOutputDiverted reports whether the position pos of a script line is
-// inside a `{ …; }` group or a `( … )` subshell whose output goes to a file
-// or a pipe: `{ echo …; } >> .npmrc`, `( echo … ) | ssh-add -`. Brackets of
-// ${…}, $(…) and quoted text don't count.
 // multilineGroupDiverted reports whether the physical line at physLine of a
 // block scalar sits inside a { … } group or ( … ) subshell whose output is
 // redirected or piped away from the log — a group that groupOutputDiverted
@@ -640,10 +658,33 @@ func multilineGroupDiverted(script string, physLine int) bool {
 		}
 		offset += len(ln) + 1
 	}
-	return groupOutputDiverted(script, offset)
+	diverted, pipeAt := groupDiversion(script, offset)
+	return diverted && !groupPipeReachesLog(script, pipeAt)
 }
 
+// groupOutputDiverted reports whether the position pos of a script line is
+// inside a `{ …; }` group or a `( … )` subshell whose output goes to a file
+// or a pipe: `{ echo …; } >> .npmrc`, `( echo … ) | ssh-add -`. Brackets of
+// ${…}, $(…) and quoted text don't count.
 func groupOutputDiverted(s string, pos int) bool {
+	diverted, _ := groupDiversion(s, pos)
+	return diverted
+}
+
+// groupPipeReachesLog reports whether the pipe at pipeAt after a group ends
+// in a command that prints its input, such as tee or base64 (#1653). A
+// negative pipeAt is a redirect.
+func groupPipeReachesLog(s string, pipeAt int) bool {
+	if pipeAt < 0 {
+		return false
+	}
+	masked := singleQuotedRe.ReplaceAllStringFunc(s, func(q string) string { return "'" + strings.Repeat(" ", len(q)-2) + "'" })
+	return pipedSecretReachesLog(masked, maskShellQuotes(masked), pipeAt)
+}
+
+// groupDiversion is groupOutputDiverted that also returns the offset of the
+// pipe that diverts the group, or -1 for a redirect.
+func groupDiversion(s string, pos int) (bool, int) {
 	type open struct {
 		at    int
 		brace bool
@@ -674,13 +715,15 @@ func groupOutputDiverted(s string, pos int) bool {
 				continue
 			}
 			rest := strings.TrimLeft(s[i+1:], " \t")
-			if strings.HasPrefix(rest, ">") || strings.HasPrefix(rest, "1>") || strings.HasPrefix(rest, "&>") ||
-				(strings.HasPrefix(rest, "|") && !strings.HasPrefix(rest, "||")) {
-				return true
+			if strings.HasPrefix(rest, ">") || strings.HasPrefix(rest, "1>") || strings.HasPrefix(rest, "&>") {
+				return true, -1
+			}
+			if strings.HasPrefix(rest, "|") && !strings.HasPrefix(rest, "||") {
+				return true, len(s) - len(rest)
 			}
 		}
 	}
-	return false
+	return false, -1
 }
 
 // childPrintScript returns the script a command hands to a new shell or to
