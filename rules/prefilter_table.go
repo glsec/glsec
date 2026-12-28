@@ -59,6 +59,7 @@ var prefilterTable = map[string]prefilterLits{
 	"(?:^|[\\s;&|(/])(?:doas|exec|ionice|nice|nohup|stdbuf|sudo|time|timeout)\\s":                               {anyOf: []string{"doas", "exec", "nice", "nohup", "stdbuf", "sudo", "time"}},
 	"(?:^|[\\s;&|(])(?:el)?if\\s": {anyOf: []string{"if"}},
 	"(?:^|[\\s;&|(])(?:env|printenv|export\\s+-p|cat\\s+/proc/(?:self|\\$\\$|[0-9]+)/environ)\\s*(?:>>?\\s*(\\S+)|\\|\\s*tee\\s+(?:(?:-a|--append)\\s+)?(\\S+))": {anyOf: []string{"env", "export"}},
+	"(?:^|[\\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=[\"']?\\$\\(\\s*git\\s+rev-parse\\s+(?:--verify\\s+)?(?:HEAD|\\$\\{?CI_COMMIT_SHA\\}?):[^\\s)\"']+\\s*\\)":          {anyOf: []string{"rev-parse"}},
 	"(?:^|[\\s;&|(])if\\s": {anyOf: []string{"if"}},
 	"(?:^|[\\s;&|/(`])(eval|(?:ba|z|da|k)?sh[ \\t]+(?:-[a-zA-Z]+[ \\t]+)*-[a-zA-Z]*c|python[23]?(?:\\.\\d+)?[ \\t]+(?:-[a-zA-Z]+[ \\t]+)*-c|node[ \\t]+(?:-e|--eval|-p|--print)|(?:perl|ruby)[ \\t]+(?:-[a-zA-Z]+[ \\t]+)*-[a-zA-Z]*e)[ \\t]+(['\"])": {anyOf: []string{"eval", "sh", "python", "node", "perl", "ruby"}},
 	"(?:^|[\\s;&|])(?:-h|-S|--host|PGHOST)(?:\\s+|=)\\s*[\"']?([^\\s;&|\"']+)":                                                                         {anyOf: []string{"-S", "-h", "PGHOST"}},

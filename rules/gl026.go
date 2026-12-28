@@ -137,13 +137,27 @@ func (r *gl026) Check(doc *yaml.Node, file string) []finding.Finding {
 		all := make([]gl026Facts, len(lines))
 		// A bare `git clone` paired with `git checkout <sha>` is the safe pattern.
 		hasSHACheckout, fetchedSHA, cloned, mirror, checksOutHead, submoduleUpdate := false, false, false, false, false, false
+		var gitlink map[string]bool
 		for i, l := range lines {
 			all[i] = facts.get(l, func() gl026Facts { return gl026Line(l, file) })
 			hasSHACheckout = hasSHACheckout || all[i].shaCheckout
 			checksOutHead = checksOutHead || all[i].checksOutHead
+			for _, v := range all[i].gitlinkVars {
+				if gitlink == nil {
+					gitlink = map[string]bool{}
+				}
+				gitlink[v] = true
+			}
 			submoduleUpdate = submoduleUpdate || all[i].submoduleUpdate
 			fetchedSHA = fetchedSHA || all[i].shaFetch
 			mirror = mirror || all[i].mirrorPush
+		}
+		// A checkout of the commit the project records for a submodule
+		// (V=$(git rev-parse HEAD:<path>) … git checkout "$V") pins (#1663).
+		for i := range lines {
+			for _, v := range all[i].checkedOutVars {
+				hasSHACheckout = hasSHACheckout || gitlink[v]
+			}
 		}
 		for i := range lines {
 			// A mirror or migration job copies the moving source on purpose;
@@ -159,7 +173,10 @@ func (r *gl026) Check(doc *yaml.Node, file string) []finding.Finding {
 			// A mutable-ref checkout only brings in third-party code once an
 			// earlier line of the job cloned a third-party repository (#1098).
 			if cloned || all[i].noCheckoutClone {
-				for _, f := range all[i].checkouts {
+				for j, f := range all[i].checkouts {
+					if gitlink[all[i].checkoutVars[j]] {
+						continue
+					}
 					f.Job = name.Value
 					findings = append(findings, f)
 				}
@@ -214,18 +231,31 @@ type gl026Facts struct {
 	submoduleUpdate bool              // git submodule update: checks out the commit the project records
 	mirrorPush      bool              // git push that mirrors to another remote (mirrorsToRemote)
 	checkouts       []finding.Finding // git checkout <mutable ref>, without Job; reported only after a third-party clone
+	checkoutVars    []string          // for each checkout, the variable it checks out, or ""
+	gitlinkVars     []string          // variables assigned $(git rev-parse HEAD:<path>)
+	checkedOutVars  []string          // variables any git checkout in the item checks out
 	findings        []finding.Finding // the findings that don't depend on the job, without Job
 }
 
 // gl026Line checks one script item.
 func gl026Line(l *yaml.Node, file string) (lf gl026Facts) {
 	line := l.Value
+	if strings.Contains(line, "rev-parse") {
+		for _, m := range gl026GitlinkRe.FindAllStringSubmatch(line, -1) {
+			lf.gitlinkVars = append(lf.gitlinkVars, m[1])
+		}
+	}
 	lf.shaCheckout = gitCheckoutRe.MatchString(line) && shaRe.MatchString(line)
 	if strings.Contains(line, "git") {
 		for _, cmd := range shellCommands(line) {
 			words := commandWords(cmd.text)
 			lf.mirrorPush = lf.mirrorPush || mirrorsToRemote(words)
 			lf.checksOutHead = lf.checksOutHead || gl026ChecksOutHead(words)
+			if args, _ := gitArgs(words); len(args) > 0 && args[0] == "checkout" {
+				if v := gl026CheckoutVar(words); v != "" {
+					lf.checkedOutVars = append(lf.checkedOutVars, v)
+				}
+			}
 			if args, _ := gitArgs(words); len(args) > 1 && args[0] == "submodule" && args[1] == "update" {
 				lf.submoduleUpdate = true
 			}
@@ -304,6 +334,7 @@ func gl026Line(l *yaml.Node, file string) (lf gl026Facts) {
 				continue
 			}
 			lf.checkouts = append(lf.checkouts, f)
+			lf.checkoutVars = append(lf.checkoutVars, gl026CheckoutVar(words))
 		}
 	}
 	return lf
@@ -419,6 +450,32 @@ func gl026NoCheckout(words []string) bool {
 		}
 	}
 	return false
+}
+
+// gl026GitlinkRe matches a variable assigned the commit the project's own
+// HEAD records for a submodule path: V=$(git rev-parse HEAD:<path>), also
+// with $CI_COMMIT_SHA for HEAD. git -C <dir> is another repository's HEAD
+// and doesn't match.
+var gl026GitlinkRe = mustCompilePrefiltered(`(?:^|[\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=["']?\$\(\s*git\s+rev-parse\s+(?:--verify\s+)?(?:HEAD|\$\{?CI_COMMIT_SHA\}?):[^\s)"']+\s*\)`)
+
+// gl026CheckoutVar returns the variable a git checkout checks out, as in
+// git checkout "$V", or "".
+func gl026CheckoutVar(words []string) string {
+	args, _ := gitArgs(words)
+	var ref string
+	for _, a := range args[1:] {
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		if ref != "" {
+			return ""
+		}
+		ref = a
+	}
+	if m := gl021VarRefRe.FindStringSubmatch(ref); m != nil && m[0] == ref {
+		return m[1]
+	}
+	return ""
 }
 
 // gl026ChecksOutHead reports a git command that fills the working tree from
