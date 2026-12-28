@@ -476,3 +476,29 @@ func TestGL026_NoCheckoutClone(t *testing.T) {
 		})
 	}
 }
+
+// A checkout of the commit the project records for a submodule path pins the
+// clone (#1663).
+func TestGL026_GitlinkSHA(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		want         int
+	}{
+		{"rev-parse HEAD:path", "git clone https://example.com/dep.git dep\n    - DEP_SHA=\"$(git rev-parse HEAD:dep)\"\n    - git -C dep checkout --quiet \"$DEP_SHA\"", 0},
+		{"rev-parse CI_COMMIT_SHA:path, braces", "git clone https://example.com/dep.git dep\n    - DEP=$(git rev-parse --verify ${CI_COMMIT_SHA}:vendor/dep)\n    - cd dep && git checkout ${DEP}", 0},
+		{"assignment in the same block", "|\n      git clone https://example.com/dep.git dep\n      DEP_SHA=$(git rev-parse HEAD:dep)\n      git -C dep checkout \"$DEP_SHA\"", 0},
+		{"two submodule commits", "git clone https://example.com/a.git a\n    - git clone https://example.com/b.git b\n    - A=$(git rev-parse HEAD:a); B=$(git rev-parse HEAD:b)\n    - git -C a checkout \"$A\"\n    - git -C b checkout \"$B\"", 0},
+		{"unknown variable", "git clone https://example.com/dep.git dep\n    - git -C dep checkout --quiet \"$DEP_REF\"", 2},
+		{"rev-parse of a branch", "git clone https://example.com/dep.git dep\n    - DEP_SHA=$(git -C dep rev-parse origin/main)\n    - git -C dep checkout \"$DEP_SHA\"", 2},
+		{"rev-parse HEAD in the clone", "git clone https://example.com/dep.git dep\n    - DEP_SHA=$(git -C dep rev-parse HEAD:sub)\n    - git -C dep checkout \"$DEP_SHA\"", 2},
+		{"rev-parse HEAD without a path", "git clone https://example.com/dep.git dep\n    - DEP_SHA=$(git rev-parse HEAD)\n    - git -C dep checkout \"$DEP_SHA\"", 2},
+		{"checkout of another variable", "git clone https://example.com/dep.git dep\n    - DEP_SHA=$(git rev-parse HEAD:dep)\n    - git -C dep checkout \"$OTHER\"", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := findings026(t, "job:\n  script:\n    - "+tc.script+"\n")
+			if len(f) != tc.want {
+				t.Fatalf("got %d findings, want %d: %+v", len(f), tc.want, f)
+			}
+		})
+	}
+}
