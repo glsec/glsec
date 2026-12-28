@@ -39,6 +39,7 @@ jobs:
           disable-telemetry: true
           # *.actions.githubusercontent.com and the productionresultssa hosts
           # (GitHub's job results storage) change from run to run.
+          # cdn.alpinelinux.org serves the Dockerfile's apk --no-cache upgrade.
           allowed-endpoints: >
             api.github.com:443
             github.com:443
@@ -51,6 +52,7 @@ jobs:
             auth.docker.io:443
             production.cloudfront.docker.com:443
             proxy.golang.org:443
+            cdn.alpinelinux.org:443
             fulcio.sigstore.dev:443
             rekor.sigstore.dev:443
             timestamp.sigstore.dev:443
