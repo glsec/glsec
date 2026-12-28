@@ -74,7 +74,26 @@ func (r *gl021) Check(doc *yaml.Node, file string) []finding.Finding {
 				// Match per line: a `|` block scalar is one item but many
 				// commands. A backslash continuation belongs to its line, so a
 				// redirect or pipe on the next physical line still counts.
-				for _, l := range logicalLines(item.Value) {
+				report := func(i int, message string) {
+					findings = append(findings, finding.Finding{
+						RuleID:   "GL021",
+						Severity: finding.Warn,
+						Job:      name.Value,
+						Message:  message,
+						File:     file,
+						Line:     parser.ScalarContentLine(item, i),
+						Col:      item.Column,
+					})
+				}
+				script, heredocPrints := gl021Heredocs(item.Value)
+				for _, p := range heredocPrints {
+					match, ok, viaEncoder := printedSecretDirect(p.text)
+					if !ok || !viaEncoder && multilineGroupDiverted(item.Value, p.opener) {
+						continue
+					}
+					report(p.line, secretPrintMessage(match, viaEncoder))
+				}
+				for _, l := range logicalLines(script) {
 					i, line := l.line, l.text
 					match, ok, viaEncoder := printedSecret(line)
 					// A { … } group or ( … ) subshell whose output is redirected
@@ -89,10 +108,8 @@ func (r *gl021) Check(doc *yaml.Node, file string) []finding.Finding {
 						continue
 					}
 					message := ""
-					if ok && viaEncoder {
-						message = fmt.Sprintf("script pipes secret variable %s into an encoder (base64/base32/xxd/…) — the encoded value reaches the job log, past GitLab's value masking", match)
-					} else if ok {
-						message = fmt.Sprintf("script prints secret variable %s — value may appear in job logs", match)
+					if ok {
+						message = secretPrintMessage(match, viaEncoder)
 					} else if credentialFile := printedCredentialFile(line); credentialFile != "" {
 						// A file the job writes with a placeholder holds no
 						// token (#1285).
@@ -104,21 +121,20 @@ func (r *gl021) Check(doc *yaml.Node, file string) []finding.Finding {
 					} else {
 						continue
 					}
-					findings = append(findings, finding.Finding{
-						RuleID:   "GL021",
-						Severity: finding.Warn,
-						Job:      name.Value,
-						Message:  message,
-						File:     file,
-						Line:     parser.ScalarContentLine(item, i),
-						Col:      item.Column,
-					})
+					report(i, message)
 				}
 			}
 		}
 	})
 
 	return findings
+}
+
+func secretPrintMessage(match string, viaEncoder bool) string {
+	if viaEncoder {
+		return fmt.Sprintf("script pipes secret variable %s into an encoder (base64/base32/xxd/…) — the encoded value reaches the job log, past GitLab's value masking", match)
+	}
+	return fmt.Sprintf("script prints secret variable %s — value may appear in job logs", match)
 }
 
 // The .docker entry is a directory; only its config.json is a credential file.
