@@ -55,7 +55,7 @@ Mutable references that allow silent substitution of images, templates, or packa
 | [GL026](rules/GL026.md) | `warn`  | `git clone`/`checkout` uses a mutable ref (branch or tag) instead of a pinned commit SHA |
 | [GL064](rules/GL064.md) | `warn`  | `include: component:` path is one edit from a popular component under a different namespace (typosquat) |
 | [GL069](rules/GL069.md) | `warn`  | Package/image signature/auth verification bypassed (`apt --allow-unauthenticated`, `[trusted=yes]`, `apk --allow-untrusted`, `dnf --nogpgcheck`, `gpgcheck=0`, `zypper --no-gpg-checks`, pacman `SigLevel = Never`, `GOSUMDB=off`, `DOCKER_CONTENT_TRUST=0`) |
-| [GL072](rules/GL072.md) | `warn`  | Cross-project artifact download (`needs:project` or the job artifacts API) from a branch or variable `ref` — the consumed artifacts can be poisoned |
+| [GL072](rules/GL072.md) | `warn`/`info` | Cross-project artifact download (`needs:project` or the job artifacts API) from a branch or variable `ref` — the consumed artifacts can be poisoned |
 | [GL075](rules/GL075.md) | `warn`  | `include:` source (project / component / remote) not on the opt-in `allowed_include_sources` allowlist — provenance check complementing GL003's pinning |
 | [GL079](rules/GL079.md) | `warn`  | `pip install --extra-index-url` adds a public index alongside the default — highest version wins across indexes, enabling dependency confusion |
 | [GL090](rules/GL090.md) | `warn`  | Package publish job also runs dependency install code (`npm ci` + `npm publish`, `pip install -r` + `twine upload`, `bundle install` + `gem push`) — a dependency's install script or source build runs with the publish token |
@@ -77,7 +77,7 @@ User-controlled inputs and unversioned component references that allow malicious
 | [GL051](rules/GL051.md) | `error`/`warn` | Unconstrained `spec:inputs` or job `inputs:` entry interpolated into `image:`, `script:` and similar keywords — caller can supply arbitrary values |
 | [GL053](rules/GL053.md) | `info`  | Missing or unrestricted `workflow:rules` — pipelines run for every event, including untrusted fork merge requests |
 | [GL065](rules/GL065.md) | `warn`  | `image:`/`services:` from a registry not in the opt-in `allowed_registries` allowlist |
-| [GL067](rules/GL067.md) | `warn`  | `SECURE_ANALYZERS_PREFIX` (or `*_ANALYZER_IMAGE`) repoints managed security scanners off `registry.gitlab.com` |
+| [GL067](rules/GL067.md) | `warn`  | `SECURE_ANALYZERS_PREFIX` (or `*_ANALYZER_IMAGE`) repoints managed security scanners off `registry.gitlab.com`, also through an analyzer image input of a GitLab security template or component |
 | [GL078](rules/GL078.md) | `warn`  | Invisible / bidirectional Unicode control characters (Trojan Source) and line breaks only YAML sees — rendered file can differ from what runs |
 | [GL083](rules/GL083.md) | `error`/`warn` | Reverse shell, backdoor or credential exfiltration in `script:` — connects the runner back to an attacker-controlled host, or sends a credential file, minted token, or the job environment to one |
 | [GL093](rules/GL093.md) | `error` | Interpreter runs a file with a non-script extension (`node fonts/x.ttf`) — an executable payload disguised behind a data/asset/document extension (the PolinRider technique) |
