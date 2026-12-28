@@ -4,6 +4,7 @@
 package rules
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -381,6 +382,55 @@ func TestGL026_MirrorJobs(t *testing.T) {
 			f := findings026(t, "job:\n  script:"+tc.script+"\n")
 			if len(f) != tc.want {
 				t.Fatalf("got %d findings, want %d: %+v", len(f), tc.want, f)
+			}
+		})
+	}
+}
+
+// A clone is a git clone command, not git and clone anywhere in the item
+// (#1662).
+func TestGL026_ClonePerCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		lines        []int
+	}{
+		{"git and clone in comments", "|\n      # Write git config to the file so the helper\n      # expands the token at clone time\n      true", nil},
+		{"git and clone on different lines", "|\n      echo \"updating the git\"\n      ./clone-all.sh", nil},
+		{"git in text, clone script", `echo "git is fast" && ./clone.sh`, nil},
+		{"bare clone", "git clone https://example.com/dep.git", []int{3}},
+		{"clone with -C and -c", "git -C /tmp -c http.sslVerify=true clone https://example.com/dep.git", []int{3}},
+		{"sudo clone", "sudo git clone https://example.com/dep.git", []int{3}},
+		{"clone after &&", "cd /tmp && git clone https://example.com/dep.git", []int{3}},
+		{"clone on a continued line", "|\n      git clone \\\n        https://example.com/dep.git", []int{4}},
+		{"clone on the second line of a block", "|\n      cd /tmp\n      git clone https://example.com/dep.git", []int{5}},
+		{"mutable -b ref", "git clone -b main https://example.com/dep.git", []int{3}},
+		{"-b of another command doesn't count", "|\n      git clone https://example.com/dep.git\n      grep -b x file", []int{4}},
+		{"clone in bash -c", `bash -c "git clone https://example.com/dep.git"`, []int{3}},
+		{"own repository", "git clone $CI_REPOSITORY_URL copy", nil},
+		{"clone in a PowerShell block", `if (-not (Test-Path "$VCPKG_ROOT")) { git clone --depth=1 https://github.com/microsoft/vcpkg.git $VCPKG_ROOT ; & "$VCPKG_ROOT\bootstrap-vcpkg.bat" }`, []int{3}},
+		{"clone in echo text", `echo "$ git clone https://example.com/dep.git (simulated)"`, nil},
+		{"clone after a retry wrapper", "retry git clone https://example.com/dep.git", []int{3}},
+		{"clone in docker exec bash -c", `docker exec --tty c /bin/bash -c "cd / && git clone https://example.com/dep.git && make"`, []int{3}},
+		{"clone over ssh", `ssh host "cd /tmp && git clone https://example.com/dep.git"`, []int{3}},
+		{"clone printed by printf", `printf '%s\n' "git clone https://example.com/dep.git"`, nil},
+		{"clone script named git-clone", "tests/_scripts/git-clone.sh sports", nil},
+		{"assignment only", "CLONE_DIR=clone", nil},
+		{"git config of a clone setting", "git config --global clone.defaultRemoteName upstream", nil},
+		{"two bare clones in one item", "git clone https://example.com/a.git a || git clone https://example.com/b.git a", []int{3}},
+		{"assignment of a clone command", `CMD="git clone https://example.com/dep.git"`, nil},
+		{"second clone of a fallback", "git clone -b $REF https://example.com/a.git a || git clone https://example.com/b.git a", []int{3, 3}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := findings026(t, "job:\n  script:\n    - "+tc.script+"\n")
+			var got []int
+			for _, x := range f {
+				got = append(got, x.Line)
+			}
+			if !slices.Equal(got, tc.lines) {
+				t.Fatalf("lines %v, want %v: %+v", got, tc.lines, f)
+			}
+			if tc.name == "-b of another command doesn't count" && !strings.Contains(f[0].Message, "without --branch") {
+				t.Errorf("message %q, want the bare-clone form", f[0].Message)
 			}
 		})
 	}

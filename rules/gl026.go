@@ -21,9 +21,6 @@ var (
 	// shaRe matches a full 40-character lowercase hex commit SHA.
 	shaRe = mustCompilePrefiltered(`[0-9a-f]{40}`)
 
-	// gitCloneRe matches a git clone invocation (handles git -C <dir> clone too).
-	gitCloneRe = mustCompilePrefiltered(`\bgit\b[^|;&]*\bclone\b`)
-
 	// gitCheckoutRe matches a git checkout invocation.
 	gitCheckoutRe = mustCompilePrefiltered(`\bgit\b[^|;&]*\bcheckout\b`)
 
@@ -146,7 +143,7 @@ func (r *gl026) Check(doc *yaml.Node, file string) []finding.Finding {
 			fetchedSHA = fetchedSHA || all[i].shaFetch
 			mirror = mirror || all[i].mirrorPush
 		}
-		for i, l := range lines {
+		for i := range lines {
 			// A mirror or migration job copies the moving source on purpose;
 			// pinning its clone to a SHA would defeat it (#1441).
 			if mirror && all[i].thirdPartyClone {
@@ -174,7 +171,7 @@ func (r *gl026) Check(doc *yaml.Node, file string) []finding.Finding {
 				}
 			}
 			if all[i].bareClone && !hasSHACheckout {
-				ln, col := scriptMatchPos(l, all[i].cloneAt)
+				ln, col := all[i].cloneLine, all[i].cloneCol
 				findings = append(findings, finding.Finding{
 					RuleID:   "GL026",
 					Severity: finding.Warn,
@@ -197,7 +194,8 @@ type gl026Facts struct {
 	shaFetch        bool              // git fetch <remote> <sha>
 	fetchHead       []finding.Finding // git checkout FETCH_HEAD, without Job
 	bareClone       bool              // git clone without --branch
-	cloneAt         int               // byte offset of the git clone in the item
+	cloneLine       int               // position of the first bare git clone
+	cloneCol        int
 	thirdPartyClone bool              // git clone of a repository other than the project's own
 	mirrorPush      bool              // git push that mirrors to another remote (mirrorsToRemote)
 	checkouts       []finding.Finding // git checkout <mutable ref>, without Job; reported only after a third-party clone
@@ -220,30 +218,39 @@ func gl026Line(l *yaml.Node, file string) (lf gl026Facts) {
 			}
 		}
 	}
-	if loc := gitCloneRe.FindStringIndex(line); loc != nil {
-		for _, cmd := range shellCommands(line) {
-			if words := commandWords(cmd.text); commandName(words) == "git" && localCloneSource(words) {
+	// A clone is decided per shell command: a pattern over the whole item
+	// would join git on one line with clone on another, or in a comment
+	// (#1662).
+	if strings.Contains(line, "clone") {
+		clones := gl026Clones(line, 0, 0)
+		for _, c := range clones {
+			if localCloneSource(c.words) {
 				return lf
 			}
 		}
-		lf.cloneAt = loc[0]
-		lf.thirdPartyClone = true
-		ln, col := scriptMatchPos(l, loc[0])
-		m := branchFlagRe.FindStringSubmatch(line)
-		switch {
-		case len(m) < 2:
-			lf.bareClone = true
-		case !shaRe.MatchString(m[1]):
-			lf.findings = append(lf.findings, finding.Finding{
-				RuleID:   "GL026",
-				Severity: finding.Warn,
-				Message:  "git clone uses mutable ref \"" + strings.Trim(m[1], `"'`) + "\" — pin to a full commit SHA with git checkout after cloning",
-				File:     file,
-				Line:     ln,
-				Col:      col,
-			})
+		for _, c := range clones {
+			lf.thirdPartyClone = true
+			ln, col := scriptLinePos(l, c.line)
+			m := branchFlagRe.FindStringSubmatch(strings.Join(c.words, " "))
+			switch {
+			case len(m) < 2:
+				if !lf.bareClone {
+					lf.bareClone, lf.cloneLine, lf.cloneCol = true, ln, col
+				}
+			case !shaRe.MatchString(m[1]):
+				lf.findings = append(lf.findings, finding.Finding{
+					RuleID:   "GL026",
+					Severity: finding.Warn,
+					Message:  "git clone uses mutable ref \"" + strings.Trim(m[1], `"'`) + "\" — pin to a full commit SHA with git checkout after cloning",
+					File:     file,
+					Line:     ln,
+					Col:      col,
+				})
+			}
 		}
-		return lf
+		if len(clones) > 0 {
+			return lf
+		}
 	}
 	if gitCheckoutRe.MatchString(line) {
 		for _, cmd := range shellCommands(line) {
@@ -270,6 +277,56 @@ func gl026Line(l *yaml.Node, file string) (lf gl026Facts) {
 	}
 	return lf
 }
+
+// gl026Clone is a git clone command found in a script item.
+type gl026Clone struct {
+	words []string // from git on
+	line  int      // item line the command starts on
+}
+
+// gl026Clones returns the git clone commands of a script item, decided per
+// shell command (#1662). git may follow a wrapper (retry, a PowerShell
+// if (…) { git clone … }), and a quoted argument may be a script another
+// shell runs (bash -c "…", ssh host "…", vmctl exec "…"), which is searched
+// too. Text a print command writes is not a clone.
+func gl026Clones(script string, line, depth int) []gl026Clone {
+	var out []gl026Clone
+	for _, cmd := range shellCommands(script) {
+		if !strings.Contains(cmd.text, "clone") {
+			continue
+		}
+		words := commandWords(cmd.text)
+		if gl026Printers[commandName(words)] {
+			continue
+		}
+		at := line
+		if depth == 0 {
+			at = cmd.line
+		}
+		found := false
+		for i, w := range words {
+			if commandName([]string{w}) != "git" {
+				continue
+			}
+			if args, _ := gitArgs(words[i:]); len(args) > 0 && args[0] == "clone" {
+				out = append(out, gl026Clone{words: words[i:], line: at})
+				found = true
+				break
+			}
+		}
+		if found || depth > 1 || len(words) < 2 {
+			continue
+		}
+		for _, w := range words[1:] {
+			if strings.Contains(w, "clone") && strings.ContainsAny(w, " \t") {
+				out = append(out, gl026Clones(w, at, depth+1)...)
+			}
+		}
+	}
+	return out
+}
+
+var gl026Printers = map[string]bool{"echo": true, "printf": true, "print": true, "Write-Host": true, "Write-Output": true}
 
 // mirrorsToRemote reports a git push that copies a repository wholesale to
 // another remote: git push --mirror, or git push --force/--all/--tags to a

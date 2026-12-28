@@ -409,7 +409,6 @@ var prefilterTable = map[string]prefilterLits{
 	"\\bgit://[^\\s'\"]+":                                {anyOf: []string{"git://"}},
 	"\\bgit\\b.*-c\\s+http\\.sslVerify\\s*=\\s*false\\b": {anyOf: []string{"http.sslVerify"}},
 	"\\bgit\\b[^|;&]*\\bcheckout\\b":                     {anyOf: []string{"checkout"}},
-	"\\bgit\\b[^|;&]*\\bclone\\b":                        {anyOf: []string{"clone"}},
 	"\\bgit\\b[^|]*\\b(?:clone|fetch|pull|remote\\s+add|submodule\\s+add)\\b[^|]*\\bhttp://": {anyOf: []string{"http://"}},
 	"\\bgit\\s+(?:clone|push|fetch|pull|remote\\s+\\S+)\\b.*https?://[^\\s@]+:[^\\s@]+@":     {anyOf: []string{"http://", "https://"}},
 	"\\bgo\\s+get\\s+(?:-\\S+\\s+)*?-u(?:=\\w+)?(?:\\s|$)":                                   {anyOf: []string{"get"}},
