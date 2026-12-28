@@ -213,6 +213,20 @@ func TestGL021_PresenceAndDefaultExpansionRegressions(t *testing.T) {
 		{"child-shell non-logging pipe", `ssh host "echo $DEPLOY_TOKEN" | docker login --password-stdin`, false},
 		{"ssh single-quoted literal", `ssh host 'echo $DEPLOY_TOKEN'`, false},
 		{"child-shell with flags redirected", `bash -eo pipefail -c "true; echo $DEPLOY_TOKEN" > secret.txt`, false},
+		// #1653: a subshell piped into a consumer inside the child script.
+		{"child-shell subshell piped", `bash -c "(echo $ACCOUNT_PASS) | tool import"`, false},
+		{"child-shell plain pipe", `bash -c "echo $ACCOUNT_PASS | tool import"`, false},
+		{"child-shell subshell printed twice into a consumer", `docker exec -e PASS=$PASS --tty node /bin/bash -c "echo $KEY > /pk && (echo $ACCOUNT_PASS; echo $ACCOUNT_PASS) | clef importraw /pk && rm -f /pk"`, false},
+		{"child-shell subshell prints", `bash -c "(echo $ACCOUNT_PASS)"`, true},
+		{"child-shell subshell into tee", `bash -c "(echo $ACCOUNT_PASS) | tee out.txt"`, true},
+		{"child-shell subshell into encoder", `bash -c "(echo $ACCOUNT_PASS) | base64"`, true},
+		{"print after a child shell", `bash -c "(echo $ACCOUNT_PASS) | tool import"; echo "$DEPLOY_TOKEN"`, true},
+		{"eval subshell piped", `eval "(echo $ACCOUNT_PASS) | tool import"`, false},
+		{"subshell piped into a consumer", `(echo $ACCOUNT_PASS) | tool import`, false},
+		{"group piped into a consumer", `{ echo "$ACCOUNT_PASS"; } | ssh-add -`, false},
+		{"subshell piped into an encoder", `(echo $ACCOUNT_PASS) | base64`, true},
+		{"group piped into tee", `{ echo "$ACCOUNT_PASS"; } | tee out.txt`, true},
+		{"group into tee redirected", `{ echo "$ACCOUNT_PASS"; } | tee out.txt > /dev/null`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := findings021(t, "job:\n  script:\n    - "+strconv.Quote(tc.script)+"\n")
@@ -837,5 +851,24 @@ EOF`, []int{5}},
 				t.Errorf("message %q, want the encoder form", f[0].Message)
 			}
 		})
+	}
+}
+
+// A group spanning lines and piped into tee or an encoder still prints the
+// secret; piped into a consumer it does not (#1653).
+func TestGL021_MultilineGroupPipe(t *testing.T) {
+	for _, tc := range []struct {
+		pipe string
+		want int
+	}{
+		{"| base64", 1},
+		{"| tee out.txt", 1},
+		{"| ssh-add -", 0},
+		{"> out.txt", 0},
+	} {
+		src := "job:\n  script:\n    - |\n      {\n        echo \"$ACCOUNT_PASS\"\n      } " + tc.pipe + "\n"
+		if f := findings021(t, src); len(f) != tc.want {
+			t.Errorf("%s: got %d findings, want %d: %+v", tc.pipe, len(f), tc.want, f)
+		}
 	}
 }
