@@ -30,11 +30,14 @@ func (r *gl046) Check(doc *yaml.Node, file string) []finding.Finding {
 	var findings []finding.Finding
 	mapping := parser.Unwrap(doc)
 
-	if def := parser.FindKey(mapping, "default"); def != nil {
-		findings = append(findings, checkCacheUnprotect(parser.FindKey(def, "cache"), file, "", finding.Warn)...)
+	in := NewInheritance(doc)
+	defCache := gl046DefaultCache(mapping)
+	// Jobs from an include inherit default: too, so a default cache no job
+	// in this file takes is still checked once, without a job (#1649).
+	if !gl046CacheUsed(doc, in, defCache) {
+		findings = append(findings, checkCacheUnprotect(defCache, file, "", finding.Warn)...)
 	}
 
-	in := NewInheritance(doc)
 	protectedOnly := newRefScope(mapping).protectedOnly
 	aliases := newUserAliases(doc)
 	parser.EachJob(doc, func(name *yaml.Node, job *yaml.Node) {
@@ -43,11 +46,11 @@ func (r *gl046) Check(doc *yaml.Node, file string) []finding.Finding {
 				findings = append(findings, checkRegistryBuildCache(name.Value, in.WithDefaultScripts(job, eff), parser.FindKey(mapping, "variables"), file)...)
 			}
 		}
-		if !in.Has(job, "cache") {
+		cache := gl046JobCache(in, job, defCache)
+		if cache == nil {
 			return
 		}
 		job = in.Effective(job)
-		cache := parser.FindKey(job, "cache")
 		// A hidden job is a template: the job that extends it decides where it
 		// runs and is checked with the template merged in.
 		if strings.HasPrefix(name.Value, ".") {
@@ -240,4 +243,45 @@ func gl046ProtectedOnly(job *yaml.Node) bool {
 		running++
 	}
 	return running > 0
+}
+
+// gl046DefaultCache returns the cache: under default:, else the deprecated
+// top-level cache:, which GitLab applies the same way.
+func gl046DefaultCache(mapping *yaml.Node) *yaml.Node {
+	if def := parser.FindKey(mapping, "default"); def != nil {
+		if c := parser.FindKey(def, "cache"); c != nil && !isNullNode(c) {
+			return c
+		}
+	}
+	if c := parser.FindKey(mapping, "cache"); c != nil && !isNullNode(c) {
+		return c
+	}
+	return nil
+}
+
+// gl046JobCache returns the cache: a job runs with: its own or one from
+// extends:, else the default cache it inherits. A trigger job takes no cache.
+// An inherited cache is checked per job with that job's severity and
+// reported at the default: line (#1649).
+func gl046JobCache(in *Inheritance, job, defCache *yaml.Node) *yaml.Node {
+	if in.Has(job, "cache") {
+		return parser.FindKey(in.Effective(job), "cache")
+	}
+	if defCache == nil || in.Key(job, "trigger") != nil || !in.Inherits(job, "default", "cache") {
+		return nil
+	}
+	return defCache
+}
+
+func gl046CacheUsed(doc *yaml.Node, in *Inheritance, defCache *yaml.Node) bool {
+	if defCache == nil {
+		return true
+	}
+	used := false
+	parser.EachJob(doc, func(name, job *yaml.Node) {
+		if !strings.HasPrefix(name.Value, ".") && gl046JobCache(in, job, defCache) == defCache {
+			used = true
+		}
+	})
+	return used
 }

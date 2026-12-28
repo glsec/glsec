@@ -396,3 +396,110 @@ func TestGL046_ProtectedOnlyKey(t *testing.T) {
 		t.Errorf("unrestricted job without unprotect: got %d findings, want 0", got)
 	}
 }
+
+// A cache under default: or the top level is checked per job that inherits
+// it, with that job's severity, and reported where it is written (#1649).
+func TestGL046_InheritedCache(t *testing.T) {
+	const defCache = `default:
+  cache:
+    key: deps
+    paths: [node_modules/]
+    unprotect: true
+`
+	cases := []struct {
+		name string
+		yaml string
+		want []finding.Severity
+		jobs []string
+	}{
+		{"deploy job inherits", defCache + `deploy:
+  script: [npm ci, npm run deploy]
+`, []finding.Severity{finding.Error}, []string{"deploy"}},
+		{"each job its own severity", defCache + `build:
+  script: [make]
+review:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script: [make]
+`, []finding.Severity{finding.Warn, finding.Error}, []string{"build", "review"}},
+		{"protected-only jobs only", defCache + `build:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script: [make]
+`, nil, nil},
+		{"protected-only job still gets the key check", `default:
+  cache:
+    key: $CI_COMMIT_REF_SLUG
+    paths: [vendor/]
+    unprotect: true
+build:
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script: [make]
+`, []finding.Severity{finding.Warn}, []string{"build"}},
+		// No job here takes the default cache, so it falls back to one
+		// warn without a job: an included job may still inherit it.
+		{"own cache replaces the default", defCache + `build:
+  cache:
+    key: deps
+    paths: [vendor/]
+  script: [make]
+`, []finding.Severity{finding.Warn}, []string{""}},
+		{"cache from extends replaces the default", defCache + `.c:
+  cache:
+    key: deps
+    paths: [vendor/]
+deploy:
+  extends: .c
+  script: [./deploy.sh]
+`, []finding.Severity{finding.Warn}, []string{""}},
+		{"inherit default false falls back to one warn", defCache + `deploy:
+  inherit:
+    default: false
+  script: [./deploy.sh]
+`, []finding.Severity{finding.Warn}, []string{""}},
+		{"inherit list without cache", defCache + `deploy:
+  inherit:
+    default: [image]
+  script: [./deploy.sh]
+`, []finding.Severity{finding.Warn}, []string{""}},
+		{"trigger job takes no cache", defCache + `child:
+  trigger:
+    include: child.yml
+`, []finding.Severity{finding.Warn}, []string{""}},
+		{"no jobs", defCache, []finding.Severity{finding.Warn}, []string{""}},
+		{"top-level cache", `cache:
+  key: deps
+  paths: [node_modules/]
+  unprotect: true
+deploy:
+  environment: production
+  script: [./deploy.sh]
+`, []finding.Severity{finding.Error}, []string{"deploy"}},
+		{"pull policy only reads", `default:
+  cache:
+    key: deps
+    paths: [vendor/]
+    unprotect: true
+    policy: pull
+deploy:
+  script: [./deploy.sh]
+`, nil, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := findings046(t, tc.yaml)
+			if len(f) != len(tc.want) {
+				t.Fatalf("got %d findings, want %d: %+v", len(f), len(tc.want), f)
+			}
+			for i, sev := range tc.want {
+				if f[i].Severity != sev || f[i].Job != tc.jobs[i] {
+					t.Errorf("finding %d = %s/%q, want %s/%q", i, f[i].Severity, f[i].Job, sev, tc.jobs[i])
+				}
+				if f[i].Line < 2 || f[i].Line > 5 {
+					t.Errorf("finding %d at line %d, want the default: cache", i, f[i].Line)
+				}
+			}
+		})
+	}
+}
