@@ -4,6 +4,7 @@
 package rules
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -735,6 +736,94 @@ default:
 		t.Run(tc.name, func(t *testing.T) {
 			if f := checkRule(t, GL021, tc.yaml); len(f) != tc.want {
 				t.Errorf("want %d findings, got %d: %v", tc.want, len(f), f)
+			}
+		})
+	}
+}
+
+// A here-document body is data unless a shell runs it or cat/tee prints it
+// with its variables expanded (#1652).
+func TestGL021_Heredoc(t *testing.T) {
+	cases := []struct {
+		name  string
+		block string
+		lines []int
+	}{
+		{"echo in body written to a file", `cat > out.txt <<EOF
+echo "$DEPLOY_TOKEN"
+EOF`, nil},
+		{"credential helper appended to git config", `cat >> "$GIT_CONFIG_GLOBAL" <<'GITCFG'
+[credential "https://gitlab.com"]
+    helper = "!f() { echo username=gitlab-ci-token; echo \"password=${DEPLOY_TOKEN}\"; }; f"
+GITCFG`, nil},
+		{"cat to a file", `cat <<EOF > config.yml
+token: $DEPLOY_TOKEN
+EOF`, nil},
+		{"quoted delimiter is literal", `cat <<'EOF'
+token: $DEPLOY_TOKEN
+EOF`, nil},
+		{"escaped delimiter is literal", `cat <<\EOF
+token: $DEPLOY_TOKEN
+EOF`, nil},
+		{"piped into a consumer", `cat <<EOF | kubectl apply -f -
+token: $DEPLOY_TOKEN
+EOF`, nil},
+		{"captured in a substitution", `CONFIG=$(cat <<EOF
+token: $DEPLOY_TOKEN
+EOF
+)`, nil},
+		{"escaped reference", `cat <<EOF
+token: \$DEPLOY_TOKEN
+EOF`, nil},
+		{"tee to /dev/null", `tee config.yml > /dev/null <<EOF
+token: $DEPLOY_TOKEN
+EOF`, nil},
+		{"group redirected", `{
+  cat <<EOF
+token: $DEPLOY_TOKEN
+EOF
+} > config.yml`, nil},
+		{"other command reads it", `kubectl create secret generic s --from-file=/dev/stdin <<EOF
+$DEPLOY_TOKEN
+EOF`, nil},
+		{"cat prints the body", `cat <<EOF
+token: $DEPLOY_TOKEN
+EOF`, []int{5}},
+		{"tab-stripped delimiter", "cat <<-EOF\n\ttoken: ${DEPLOY_TOKEN}\n\tEOF", []int{5}},
+		{"tee prints too", `tee config.yml <<EOF
+token: $DEPLOY_TOKEN
+EOF`, []int{5}},
+		{"piped into an encoder", `cat <<EOF | base64
+token: $DEPLOY_TOKEN
+EOF`, []int{5}},
+		{"echo outside the heredoc", `echo "$DEPLOY_TOKEN"
+cat > out.txt <<EOF
+x
+EOF`, []int{4}},
+		{"echo after the end delimiter", `cat > out.txt <<EOF
+x
+EOF
+echo "$DEPLOY_TOKEN"`, []int{7}},
+		{"body fed to a shell", `bash <<EOF
+echo "$DEPLOY_TOKEN"
+EOF`, []int{5}},
+		{"body piped to a shell", `cat <<EOF | sh
+echo "$DEPLOY_TOKEN"
+EOF`, []int{5}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "job:\n  script:\n    - |\n" + indentBlock(tc.block) + "\n"
+			f := findings021(t, src)
+			var got []int
+			for _, x := range f {
+				got = append(got, x.Line)
+			}
+			if !slices.Equal(got, tc.lines) {
+				t.Fatalf("lines %v, want %v: %+v\n%s", got, tc.lines, f, src)
+			}
+			if tc.name == "piped into an encoder" && !strings.Contains(f[0].Message, "encoder") {
+				t.Errorf("message %q, want the encoder form", f[0].Message)
 			}
 		})
 	}
