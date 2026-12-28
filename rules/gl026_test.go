@@ -442,3 +442,37 @@ func TestGL026_ClonePerCommand(t *testing.T) {
 		})
 	}
 }
+
+// A --no-checkout clone checks out nothing; what the job checks out later
+// decides (#1664).
+func TestGL026_NoCheckoutClone(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		msgs         []string
+	}{
+		{"no-checkout then submodule update", "|\n      git clone --no-checkout --filter=blob:none https://example.com/bench.git bench\n      git submodule absorbgitdirs bench\n      git submodule update --init bench", nil},
+		{"-n", "git clone -n https://example.com/bench.git bench", nil},
+		{"no-checkout then a branch checkout", "|\n      git clone --no-checkout https://example.com/dep.git dep\n      git -C dep checkout main", []string{"git checkout uses a mutable ref"}},
+		{"no-checkout with a mutable -b", "git clone -b main --no-checkout https://example.com/dep.git", []string{"git clone uses mutable ref \"main\""}},
+		{"plain clone", "git clone https://example.com/dep.git", []string{"git clone without --branch"}},
+		{"no-checkout then sparse checkout", "|\n      git clone --depth=1 https://example.com/lib --no-checkout ./src\n      cd ./src\n      git sparse-checkout set doc/images", []string{"git clone without --branch"}},
+		{"no-checkout then checkout without a ref", "|\n      git clone -n https://example.com/dep.git dep\n      cd dep\n      git checkout", []string{"git clone without --branch"}},
+		{"no-checkout, sparse checkout, then a SHA", "|\n      git clone --no-checkout https://example.com/dep.git dep\n      git -C dep sparse-checkout set src\n      git -C dep checkout 0123456789abcdef0123456789abcdef01234567", nil},
+		{"no-checkout, sparse checkout, submodule update", "|\n      git clone --no-checkout --depth=1 $(git config submodule.bench.url) bench\n      git submodule absorbgitdirs bench\n      git -C bench sparse-checkout set --no-cone '/*'\n      git submodule update --force --depth 50 bench", nil},
+		{"two no-checkout clones, then a sparse checkout", "|\n      git clone -n https://example.com/a.git a\n      git clone -n https://example.com/b.git b\n      git -C b sparse-checkout set src", []string{"git clone without --branch"}},
+		{"git checkout -- path is not a HEAD checkout", "|\n      git clone --no-checkout https://example.com/dep.git dep\n      git -C dep checkout -- README.md", nil},
+		{"no-checkout in its own item, sparse checkout later", "git clone --no-checkout https://example.com/dep.git dep\n    - git -C dep sparse-checkout init --cone", []string{"git clone without --branch"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := findings026(t, "job:\n  script:\n    - "+tc.script+"\n")
+			if len(f) != len(tc.msgs) {
+				t.Fatalf("got %d findings, want %d: %+v", len(f), len(tc.msgs), f)
+			}
+			for i, m := range tc.msgs {
+				if !strings.HasPrefix(f[i].Message, m) {
+					t.Errorf("finding %d = %q, want %q…", i, f[i].Message, m)
+				}
+			}
+		})
+	}
+}

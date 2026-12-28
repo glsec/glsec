@@ -136,10 +136,12 @@ func (r *gl026) Check(doc *yaml.Node, file string) []finding.Finding {
 		}
 		all := make([]gl026Facts, len(lines))
 		// A bare `git clone` paired with `git checkout <sha>` is the safe pattern.
-		hasSHACheckout, fetchedSHA, cloned, mirror := false, false, false, false
+		hasSHACheckout, fetchedSHA, cloned, mirror, checksOutHead, submoduleUpdate := false, false, false, false, false, false
 		for i, l := range lines {
 			all[i] = facts.get(l, func() gl026Facts { return gl026Line(l, file) })
 			hasSHACheckout = hasSHACheckout || all[i].shaCheckout
+			checksOutHead = checksOutHead || all[i].checksOutHead
+			submoduleUpdate = submoduleUpdate || all[i].submoduleUpdate
 			fetchedSHA = fetchedSHA || all[i].shaFetch
 			mirror = mirror || all[i].mirrorPush
 		}
@@ -156,7 +158,7 @@ func (r *gl026) Check(doc *yaml.Node, file string) []finding.Finding {
 			}
 			// A mutable-ref checkout only brings in third-party code once an
 			// earlier line of the job cloned a third-party repository (#1098).
-			if cloned {
+			if cloned || all[i].noCheckoutClone {
 				for _, f := range all[i].checkouts {
 					f.Job = name.Value
 					findings = append(findings, f)
@@ -170,8 +172,16 @@ func (r *gl026) Check(doc *yaml.Node, file string) []finding.Finding {
 					findings = append(findings, f)
 				}
 			}
-			if all[i].bareClone && !hasSHACheckout {
+			// A --no-checkout clone is reported once the job checks out the
+			// HEAD it cloned: git checkout without a ref, or a sparse
+			// checkout. A git submodule update then checks out the commit the
+			// project records instead (#1664).
+			noCheckoutHead := all[i].noCheckoutClone && checksOutHead && !submoduleUpdate && !all[i].bareClone
+			if (all[i].bareClone || noCheckoutHead) && !hasSHACheckout {
 				ln, col := all[i].cloneLine, all[i].cloneCol
+				if !all[i].bareClone {
+					ln, col = all[i].noCheckoutLine, all[i].noCheckoutCol
+				}
 				findings = append(findings, finding.Finding{
 					RuleID:   "GL026",
 					Severity: finding.Warn,
@@ -196,7 +206,12 @@ type gl026Facts struct {
 	bareClone       bool              // git clone without --branch
 	cloneLine       int               // position of the first bare git clone
 	cloneCol        int
-	thirdPartyClone bool              // git clone of a repository other than the project's own
+	thirdPartyClone bool // git clone of a repository other than the project's own
+	noCheckoutClone bool // a git clone --no-checkout, whose item's checkouts count
+	noCheckoutLine  int  // position of the first such clone
+	noCheckoutCol   int
+	checksOutHead   bool              // git checkout without a ref, or git sparse-checkout set/add/reapply/init
+	submoduleUpdate bool              // git submodule update: checks out the commit the project records
 	mirrorPush      bool              // git push that mirrors to another remote (mirrorsToRemote)
 	checkouts       []finding.Finding // git checkout <mutable ref>, without Job; reported only after a third-party clone
 	findings        []finding.Finding // the findings that don't depend on the job, without Job
@@ -210,6 +225,10 @@ func gl026Line(l *yaml.Node, file string) (lf gl026Facts) {
 		for _, cmd := range shellCommands(line) {
 			words := commandWords(cmd.text)
 			lf.mirrorPush = lf.mirrorPush || mirrorsToRemote(words)
+			lf.checksOutHead = lf.checksOutHead || gl026ChecksOutHead(words)
+			if args, _ := gitArgs(words); len(args) > 1 && args[0] == "submodule" && args[1] == "update" {
+				lf.submoduleUpdate = true
+			}
 			if pinsCommit(words) {
 				lf.shaCheckout = true
 				if args, _ := gitArgs(words); args[0] == "fetch" {
@@ -237,6 +256,13 @@ func gl026Line(l *yaml.Node, file string) (lf gl026Facts) {
 			ln, col := scriptLinePos(l, c.line)
 			m := branchFlagRe.FindStringSubmatch(strings.Join(c.words, " "))
 			switch {
+			// --no-checkout checks out no files: a later checkout or
+			// submodule update picks the revision, and a later
+			// git checkout <branch> is still reported (#1664).
+			case len(m) < 2 && gl026NoCheckout(c.words):
+				if !lf.noCheckoutClone {
+					lf.noCheckoutClone, lf.noCheckoutLine, lf.noCheckoutCol = true, ln, col
+				}
 			case len(m) < 2:
 				if !lf.bareClone {
 					lf.bareClone, lf.cloneLine, lf.cloneCol = true, ln, col
@@ -252,7 +278,8 @@ func gl026Line(l *yaml.Node, file string) (lf gl026Facts) {
 				})
 			}
 		}
-		if len(clones) > 0 {
+		// After a --no-checkout clone the item's own checkouts decide.
+		if len(clones) > 0 && !lf.noCheckoutClone {
 			return lf
 		}
 	}
@@ -379,6 +406,39 @@ func gl026LocalSource(src, item string) bool {
 		if a[1] == name {
 			return true
 		}
+	}
+	return false
+}
+
+// gl026NoCheckout reports a git clone with --no-checkout or -n.
+func gl026NoCheckout(words []string) bool {
+	args, _ := gitArgs(words)
+	for _, a := range args[1:] {
+		if a == "--no-checkout" || a == "-n" {
+			return true
+		}
+	}
+	return false
+}
+
+// gl026ChecksOutHead reports a git command that fills the working tree from
+// the HEAD a --no-checkout clone left: git checkout with no ref and no path,
+// or git sparse-checkout set, add, reapply or init.
+func gl026ChecksOutHead(words []string) bool {
+	args, _ := gitArgs(words)
+	if len(args) == 0 {
+		return false
+	}
+	switch args[0] {
+	case "sparse-checkout":
+		return len(args) > 1 && (args[1] == "set" || args[1] == "add" || args[1] == "reapply" || args[1] == "init")
+	case "checkout":
+		for _, a := range args[1:] {
+			if !strings.HasPrefix(a, "-") {
+				return false
+			}
+		}
+		return true
 	}
 	return false
 }
