@@ -86,13 +86,16 @@ func gl021Heredocs(script string) (string, []heredocPrint) {
 	return blanked, prints
 }
 
+// heredocBodyText are the characters a body holds as plain text that echo
+// arguments would read as quotes or shell operators.
+const heredocBodyText = "\"'`|&;()<>#"
+
 // heredocBodyWords is a body line as echo arguments: quotes and shell
 // operators in a body are plain text, so they are blanked; variable
 // references and backslashes stay.
 func heredocBodyWords(line string) string {
 	return strings.Map(func(r rune) rune {
-		switch r {
-		case '"', '\'', '`', '|', '&', ';', '(', ')', '<', '>', '#':
+		if strings.ContainsRune(heredocBodyText, r) {
 			return ' '
 		}
 		return r

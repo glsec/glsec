@@ -807,6 +807,17 @@ echo "$DEPLOY_TOKEN"`, []int{7}},
 		{"body fed to a shell", `bash <<EOF
 echo "$DEPLOY_TOKEN"
 EOF`, []int{5}},
+		{"quotes and operators in a printed body", `cat <<EOF
+{"password": "$DEPLOY_TOKEN"} # (a | b) && c; <x>
+EOF`, []int{5}},
+		{"arithmetic shift after the opener", `cat <<EOF > out.txt; echo $((1 << 2))
+token: $DEPLOY_TOKEN
+EOF`, nil},
+		{"<< without a delimiter word", `cat <<EOF > out.txt; x <<$Y
+token: $DEPLOY_TOKEN
+EOF`, nil},
+		{"body without an end delimiter", `cat <<EOF
+token: $DEPLOY_TOKEN`, []int{5}},
 		{"body piped to a shell", `cat <<EOF | sh
 echo "$DEPLOY_TOKEN"
 EOF`, []int{5}},
