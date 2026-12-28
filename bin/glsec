@@ -16,7 +16,7 @@
 # Supports linux + darwin only. VERSION is kept in lockstep with the release.
 set -eu
 
-VERSION="1.32.0"
+VERSION="1.32.1"
 REPO="glsec/glsec"
 
 hint() {
