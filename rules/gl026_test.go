@@ -4,6 +4,7 @@
 package rules
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -379,6 +380,122 @@ func TestGL026_MirrorJobs(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := findings026(t, "job:\n  script:"+tc.script+"\n")
+			if len(f) != tc.want {
+				t.Fatalf("got %d findings, want %d: %+v", len(f), tc.want, f)
+			}
+		})
+	}
+}
+
+// A clone is a git clone command, not git and clone anywhere in the item
+// (#1662).
+func TestGL026_ClonePerCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		lines        []int
+	}{
+		{"git and clone in comments", "|\n      # Write git config to the file so the helper\n      # expands the token at clone time\n      true", nil},
+		{"git and clone on different lines", "|\n      echo \"updating the git\"\n      ./clone-all.sh", nil},
+		{"git in text, clone script", `echo "git is fast" && ./clone.sh`, nil},
+		{"bare clone", "git clone https://example.com/dep.git", []int{3}},
+		{"clone with -C and -c", "git -C /tmp -c http.sslVerify=true clone https://example.com/dep.git", []int{3}},
+		{"sudo clone", "sudo git clone https://example.com/dep.git", []int{3}},
+		{"clone after &&", "cd /tmp && git clone https://example.com/dep.git", []int{3}},
+		{"clone on a continued line", "|\n      git clone \\\n        https://example.com/dep.git", []int{4}},
+		{"clone on the second line of a block", "|\n      cd /tmp\n      git clone https://example.com/dep.git", []int{5}},
+		{"mutable -b ref", "git clone -b main https://example.com/dep.git", []int{3}},
+		{"-b of another command doesn't count", "|\n      git clone https://example.com/dep.git\n      grep -b x file", []int{4}},
+		{"clone in bash -c", `bash -c "git clone https://example.com/dep.git"`, []int{3}},
+		{"own repository", "git clone $CI_REPOSITORY_URL copy", nil},
+		{"copy of a repository in a mktemp directory", "|\n      tmpdir=$(mktemp --directory)\n      mkdir \"$tmpdir/repo\"\n      git clone \"$tmpdir/repo\" \"$tmpdir/src\"", nil},
+		{"absolute local path", "git clone --depth 1 /cache/repos/dep.git dep", nil},
+		{"file URL", "git clone file:///srv/mirror/dep.git", nil},
+		{"variable directory not from mktemp", "git clone \"$MIRROR/dep.git\" dep", []int{3}},
+		{"another variable than the mktemp one", "|\n      d=$(mktemp -d)\n      git clone \"$MIRROR/dep.git\" \"$d/dep\"", []int{5}},
+		{"clone without a source", "git clone --depth 1", []int{3}},
+		{"source after a --filter value", "git clone --filter tree:0 https://example.com/dep.git", []int{3}},
+		{"clone in a PowerShell block", `if (-not (Test-Path "$VCPKG_ROOT")) { git clone --depth=1 https://github.com/microsoft/vcpkg.git $VCPKG_ROOT ; & "$VCPKG_ROOT\bootstrap-vcpkg.bat" }`, []int{3}},
+		{"clone in echo text", `echo "$ git clone https://example.com/dep.git (simulated)"`, nil},
+		{"clone after a retry wrapper", "retry git clone https://example.com/dep.git", []int{3}},
+		{"clone in docker exec bash -c", `docker exec --tty c /bin/bash -c "cd / && git clone https://example.com/dep.git && make"`, []int{3}},
+		{"clone over ssh", `ssh host "cd /tmp && git clone https://example.com/dep.git"`, []int{3}},
+		{"clone printed by printf", `printf '%s\n' "git clone https://example.com/dep.git"`, nil},
+		{"clone script named git-clone", "tests/_scripts/git-clone.sh sports", nil},
+		{"assignment only", "CLONE_DIR=clone", nil},
+		{"git config of a clone setting", "git config --global clone.defaultRemoteName upstream", nil},
+		{"two bare clones in one item", "git clone https://example.com/a.git a || git clone https://example.com/b.git a", []int{3}},
+		{"assignment of a clone command", `CMD="git clone https://example.com/dep.git"`, nil},
+		{"second clone of a fallback", "git clone -b $REF https://example.com/a.git a || git clone https://example.com/b.git a", []int{3, 3}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := findings026(t, "job:\n  script:\n    - "+tc.script+"\n")
+			var got []int
+			for _, x := range f {
+				got = append(got, x.Line)
+			}
+			if !slices.Equal(got, tc.lines) {
+				t.Fatalf("lines %v, want %v: %+v", got, tc.lines, f)
+			}
+			if tc.name == "-b of another command doesn't count" && !strings.Contains(f[0].Message, "without --branch") {
+				t.Errorf("message %q, want the bare-clone form", f[0].Message)
+			}
+		})
+	}
+}
+
+// A --no-checkout clone checks out nothing; what the job checks out later
+// decides (#1664).
+func TestGL026_NoCheckoutClone(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		msgs         []string
+	}{
+		{"no-checkout then submodule update", "|\n      git clone --no-checkout --filter=blob:none https://example.com/bench.git bench\n      git submodule absorbgitdirs bench\n      git submodule update --init bench", nil},
+		{"-n", "git clone -n https://example.com/bench.git bench", nil},
+		{"no-checkout then a branch checkout", "|\n      git clone --no-checkout https://example.com/dep.git dep\n      git -C dep checkout main", []string{"git checkout uses a mutable ref"}},
+		{"no-checkout with a mutable -b", "git clone -b main --no-checkout https://example.com/dep.git", []string{"git clone uses mutable ref \"main\""}},
+		{"plain clone", "git clone https://example.com/dep.git", []string{"git clone without --branch"}},
+		{"no-checkout then sparse checkout", "|\n      git clone --depth=1 https://example.com/lib --no-checkout ./src\n      cd ./src\n      git sparse-checkout set doc/images", []string{"git clone without --branch"}},
+		{"no-checkout then checkout without a ref", "|\n      git clone -n https://example.com/dep.git dep\n      cd dep\n      git checkout", []string{"git clone without --branch"}},
+		{"no-checkout, sparse checkout, then a SHA", "|\n      git clone --no-checkout https://example.com/dep.git dep\n      git -C dep sparse-checkout set src\n      git -C dep checkout 0123456789abcdef0123456789abcdef01234567", nil},
+		{"no-checkout, sparse checkout, submodule update", "|\n      git clone --no-checkout --depth=1 $(git config submodule.bench.url) bench\n      git submodule absorbgitdirs bench\n      git -C bench sparse-checkout set --no-cone '/*'\n      git submodule update --force --depth 50 bench", nil},
+		{"two no-checkout clones, then a sparse checkout", "|\n      git clone -n https://example.com/a.git a\n      git clone -n https://example.com/b.git b\n      git -C b sparse-checkout set src", []string{"git clone without --branch"}},
+		{"git checkout -- path is not a HEAD checkout", "|\n      git clone --no-checkout https://example.com/dep.git dep\n      git -C dep checkout -- README.md", nil},
+		{"no-checkout in its own item, sparse checkout later", "git clone --no-checkout https://example.com/dep.git dep\n    - git -C dep sparse-checkout init --cone", []string{"git clone without --branch"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := findings026(t, "job:\n  script:\n    - "+tc.script+"\n")
+			if len(f) != len(tc.msgs) {
+				t.Fatalf("got %d findings, want %d: %+v", len(f), len(tc.msgs), f)
+			}
+			for i, m := range tc.msgs {
+				if !strings.HasPrefix(f[i].Message, m) {
+					t.Errorf("finding %d = %q, want %q…", i, f[i].Message, m)
+				}
+			}
+		})
+	}
+}
+
+// A checkout of the commit the project records for a submodule path pins the
+// clone (#1663).
+func TestGL026_GitlinkSHA(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		want         int
+	}{
+		{"rev-parse HEAD:path", "git clone https://example.com/dep.git dep\n    - DEP_SHA=\"$(git rev-parse HEAD:dep)\"\n    - git -C dep checkout --quiet \"$DEP_SHA\"", 0},
+		{"rev-parse CI_COMMIT_SHA:path, braces", "git clone https://example.com/dep.git dep\n    - DEP=$(git rev-parse --verify ${CI_COMMIT_SHA}:vendor/dep)\n    - cd dep && git checkout ${DEP}", 0},
+		{"assignment in the same block", "|\n      git clone https://example.com/dep.git dep\n      DEP_SHA=$(git rev-parse HEAD:dep)\n      git -C dep checkout \"$DEP_SHA\"", 0},
+		{"two submodule commits", "git clone https://example.com/a.git a\n    - git clone https://example.com/b.git b\n    - A=$(git rev-parse HEAD:a); B=$(git rev-parse HEAD:b)\n    - git -C a checkout \"$A\"\n    - git -C b checkout \"$B\"", 0},
+		{"unknown variable", "git clone https://example.com/dep.git dep\n    - git -C dep checkout --quiet \"$DEP_REF\"", 2},
+		{"rev-parse of a branch", "git clone https://example.com/dep.git dep\n    - DEP_SHA=$(git -C dep rev-parse origin/main)\n    - git -C dep checkout \"$DEP_SHA\"", 2},
+		{"rev-parse HEAD in the clone", "git clone https://example.com/dep.git dep\n    - DEP_SHA=$(git -C dep rev-parse HEAD:sub)\n    - git -C dep checkout \"$DEP_SHA\"", 2},
+		{"rev-parse HEAD without a path", "git clone https://example.com/dep.git dep\n    - DEP_SHA=$(git rev-parse HEAD)\n    - git -C dep checkout \"$DEP_SHA\"", 2},
+		{"checkout of another variable", "git clone https://example.com/dep.git dep\n    - DEP_SHA=$(git rev-parse HEAD:dep)\n    - git -C dep checkout \"$OTHER\"", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := findings026(t, "job:\n  script:\n    - "+tc.script+"\n")
 			if len(f) != tc.want {
 				t.Fatalf("got %d findings, want %d: %+v", len(f), tc.want, f)
 			}
