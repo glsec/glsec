@@ -229,6 +229,10 @@ func gl026Line(l *yaml.Node, file string) (lf gl026Facts) {
 			}
 		}
 		for _, c := range clones {
+			// A copy of a repository already on disk fetches nothing.
+			if gl026LocalSource(gl026CloneSource(c.words), line) {
+				continue
+			}
 			lf.thirdPartyClone = true
 			ln, col := scriptLinePos(l, c.line)
 			m := branchFlagRe.FindStringSubmatch(strings.Join(c.words, " "))
@@ -324,6 +328,59 @@ func gl026Clones(script string, line, depth int) []gl026Clone {
 		}
 	}
 	return out
+}
+
+// gl026CloneValueOptions are git clone options that take the next word as
+// their value.
+var gl026CloneValueOptions = map[string]bool{
+	"-b": true, "--branch": true, "--depth": true, "-o": true, "--origin": true, "-c": true, "--config": true,
+	"--reference": true, "--reference-if-able": true, "--separate-git-dir": true, "-u": true, "--upload-pack": true,
+	"--filter": true, "--shallow-since": true, "--shallow-exclude": true, "-j": true, "--jobs": true,
+	"--template": true, "--bundle-uri": true, "--server-option": true,
+}
+
+// gl026CloneSource returns the repository a git clone copies.
+func gl026CloneSource(words []string) string {
+	args, _ := gitArgs(words)
+	for i := 1; i < len(args); i++ {
+		switch a := args[i]; {
+		case gl026CloneValueOptions[a]:
+			i++
+		case strings.HasPrefix(a, "-"):
+		default:
+			return a
+		}
+	}
+	return ""
+}
+
+// gl026MktempRe matches a variable assigned a temporary directory.
+var gl026MktempRe = mustCompilePrefiltered(`([A-Za-z_][A-Za-z0-9_]*)=["']?\$\(\s*mktemp\b`)
+
+// gl026LocalSource reports a clone source that is a path on the runner:
+// absolute, relative, under ~, a file:// URL, or under a directory the
+// item made with mktemp. Its content came from an earlier fetch, which is
+// checked on its own.
+func gl026LocalSource(src, item string) bool {
+	if src == "" {
+		return false
+	}
+	for _, p := range []string{"/", "./", "../", "~/", "file://"} {
+		if strings.HasPrefix(src, p) {
+			return true
+		}
+	}
+	m := gl021VarRefRe.FindStringSubmatchIndex(src)
+	if m == nil || m[0] != 0 || !strings.HasPrefix(src[m[1]:], "/") {
+		return false
+	}
+	name := src[m[2]:m[3]]
+	for _, a := range gl026MktempRe.FindAllStringSubmatch(item, -1) {
+		if a[1] == name {
+			return true
+		}
+	}
+	return false
 }
 
 var gl026Printers = map[string]bool{"echo": true, "printf": true, "print": true, "Write-Host": true, "Write-Output": true}

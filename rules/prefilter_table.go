@@ -234,6 +234,7 @@ var prefilterTable = map[string]prefilterLits{
 	"(?s)\\belif\\s+(!?\\s*(?:\\[\\[?|test\\b|echo\\b)[^;\\n]*?)\\s*(?:;|\\n)\\s*then\\b":                                                                             {anyOf: []string{"elif"}},
 	"(?s)\\bif\\s+(!?\\s*(?:\\[\\[?|test\\b|echo\\b)[^;\\n]*?)\\s*(?:;|\\n)\\s*then\\b(.*?)(?:\\belse\\b(.*?))?\\bfi\\b":                                              {anyOf: []string{"then"}},
 	"(?s)\\bif\\s+(!?\\s*(?:\\[\\[?|test\\b|echo\\b)[^;\\n]*?)\\s*(?:;|\\n)\\s*then\\s+exit\\b[^;\\n]*\\s*(?:;|\\n)\\s*fi\\b":                                         {anyOf: []string{"then"}},
+	"([A-Za-z_][A-Za-z0-9_]*)=[\"']?\\$\\(\\s*mktemp\\b":                                                                                                              {anyOf: []string{"mktemp"}},
 	"(\\becho\\s[^;\\n|&]*\\|\\s*grep\\s[^;\\n|&]*?)\\s*(\\|\\||&&)\\s*(?:\\{\\s*(?:[^{}\\n;]*;\\s*)*)?exit\\b":                                                       {anyOf: []string{"echo"}},
 	"(^|_)(TOKEN|SECRET|PASSWORD|PASS|KEY|CREDENTIAL|AUTH)(_|$)":                                                                                                      {anyOf: []string{"TOKEN", "SECRET", "PASS", "KEY", "CREDENTIAL", "AUTH"}},
 	"--(?:insecure|skip-tls-verify)(?:-pull|-registry)?":                                                                                                              {anyOf: []string{"--insecure", "--skip-tls-verify"}},
