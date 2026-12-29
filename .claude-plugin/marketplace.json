@@ -10,8 +10,8 @@
       "source": {
         "source": "github",
         "repo": "glsec/glsec",
-        "ref": "v1.31.0",
-        "sha": "93fc5635e988f9e3a90c8aca7cbf5067a0a6c538"
+        "ref": "v1.32.1",
+        "sha": "6f10cf3f682138efea63f7dd584be19afca038e1"
       },
       "description": "Static security scanner for GitLab CI/CD pipelines"
     }
