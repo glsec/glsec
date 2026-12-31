@@ -345,6 +345,8 @@ job.rules[].needs
 job.rules[].needs[].artifacts
 job.rules[].needs[].job
 job.rules[].needs[].optional
+job.rules[].needs[].parallel
+job.rules[].needs[].parallel.matrix
 job.rules[].start_in
 job.rules[].variables
 job.rules[].when
