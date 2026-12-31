@@ -138,6 +138,22 @@
   rules:
     - {rule: GL002, severity: warn}
 
+- id: Adoptium CI compromise
+  kind: campaign
+  product: GitHub Actions
+  summary: "Hijacked bot accounts pushed jobs that printed release secrets encoded and got a cloud token."
+  coverage: partial
+  rules:
+    - {rule: GL021, severity: warn}
+    - {rule: GL081, severity: warn}
+  reason: not-static
+  note: "glsec reports the encoded secret prints and the unguarded OIDC token request, not the bot account takeover, secrets readable from any branch or the unprotected production branch."
+  steps:
+    - {step: "A hijacked bot account pushes branches whose pipelines run planted jobs.", reason: not-static}
+    - {step: "Release secrets are available to jobs on any branch.", reason: not-static}
+    - {step: "The jobs print secrets as decimal bytes, base64 or hex, so log masking does not hide them.", rules: [GL021]}
+    - {step: "A job pushed straight to the unprotected production branch requests an OIDC token the cloud accepts.", rules: [GL081]}
+
 - id: Codecov Bash Uploader
   kind: campaign
   product: Codecov
@@ -181,6 +197,24 @@
     - {step: "The job prints secrets hex or base64 encoded, so log masking does not hide them.", rules: [GL021]}
     - {step: "The job writes secrets encoded into a file that a short-lived artifact uploads.", rules: [GL014]}
     - {step: "Merge requests run the project's test jobs with attacker-supplied test files.", reason: not-static}
+
+- id: Open Mercato CI compromise
+  kind: campaign
+  product: GitHub Actions
+  summary: "A hijacked maintainer account changed jobs to print secrets encoded, past log masking."
+  coverage: partial
+  rules:
+    - {rule: GL021, severity: warn}
+    - {rule: GL062, severity: warn}
+    - {rule: GL081, severity: warn}
+  reason: not-static
+  note: "glsec reports the encoded secret prints, the environment dump and the unguarded OIDC token request, not the account takeover or deploy environments without protection rules."
+  steps:
+    - {step: "A compromised maintainer account changes jobs in merge requests from in-repo branches and on the default branch.", reason: not-static}
+    - {step: "The jobs print each named secret base64 and hex encoded, so log masking does not hide them.", rules: [GL021]}
+    - {step: "A job dumps the job environment, a deploy SSH key included, encoded to the log.", rules: [GL062]}
+    - {step: "Jobs request an OIDC token to assume a cloud role from any branch.", rules: [GL081]}
+    - {step: "Jobs run in deploy environments that have no protection rules.", reason: not-static}
 
 - id: Shai-Hulud
   kind: campaign

