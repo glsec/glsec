@@ -35,6 +35,54 @@ func TestGL038(t *testing.T) {
 			wantHits: 0,
 		},
 		{
+			name: `sqlcmd -S localhost\SQLEXPRESS with services — no finding (#1683)`,
+			yaml: `job:
+  services:
+    - mcr.microsoft.com/mssql/server:2022-latest
+  script:
+    - sqlcmd -S 'localhost\SQLEXPRESS' -U SA -P "ExampleP4ss!" -Q "SELECT 1"`,
+			wantHits: 0,
+		},
+		{
+			name: `sqlcmd -S localhost\SQLEXPRESS without services — still flagged (#1683)`,
+			yaml: `job:
+  script:
+    - sqlcmd -S 'localhost\SQLEXPRESS' -U SA -P "ExampleP4ss!" -Q "SELECT 1"`,
+			wantHits: 1,
+		},
+		{
+			name: "sqlcmd -S tcp:localhost,1433 with services — no finding (#1683)",
+			yaml: `job:
+  services:
+    - mcr.microsoft.com/mssql/server:2022-latest
+  script:
+    - sqlcmd -S tcp:localhost,1433 -U SA -P "ExampleP4ss!" -Q "SELECT 1"`,
+			wantHits: 0,
+		},
+		{
+			name: "sqlcmd -S tcp:localhost,1433 without services — still flagged (#1683)",
+			yaml: `job:
+  script:
+    - sqlcmd -S tcp:localhost,1433 -U SA -P "ExampleP4ss!" -Q "SELECT 1"`,
+			wantHits: 1,
+		},
+		{
+			name: `sqlcmd -S db.example.com\SQLEXPRESS with services — still flagged (#1683)`,
+			yaml: `job:
+  services:
+    - mcr.microsoft.com/mssql/server:2022-latest
+  script:
+    - sqlcmd -S 'db.example.com\SQLEXPRESS' -U SA -P "ExampleP4ss!" -Q "SELECT 1"`,
+			wantHits: 1,
+		},
+		{
+			name: `sqlcmd -S db.example.com\SQLEXPRESS without services — still flagged (#1683)`,
+			yaml: `job:
+  script:
+    - sqlcmd -S 'db.example.com\SQLEXPRESS' -U SA -P "ExampleP4ss!" -Q "SELECT 1"`,
+			wantHits: 1,
+		},
+		{
 			name: "mysql -h localhost with services from default — no finding (#800)",
 			yaml: `default:
   services:
