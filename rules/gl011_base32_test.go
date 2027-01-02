@@ -87,6 +87,50 @@ func TestGL011_Base32AndExecChain(t *testing.T) {
 			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.js\n    - node --no-warnings p.js\n",
 			map[int]string{3: "error"},
 		},
+		"python3 -W, -X, and --check-hash-based-pycs skip option args": {
+			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.sh\n    - python3 -W ignore -X dev --check-hash-based-pycs always p.sh\n",
+			map[int]string{3: "error"},
+		},
+		"python3 attached -Wignore and --check-hash-based-pycs= do not consume script": {
+			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.sh\n    - python3 -Wignore --check-hash-based-pycs=never p.sh\n",
+			map[int]string{3: "error"},
+		},
+		"python3 -W ignore running other file stays warn": {
+			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.sh\n    - python3 -W ignore other.py\n",
+			map[int]string{3: "warn"},
+		},
+		"ruby -r, -I, -E, and -C skip option args": {
+			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.sh\n    - ruby -r json -I lib -E utf-8 -C work p.sh\n",
+			map[int]string{3: "error"},
+		},
+		"ruby attached -Ilib and -rlogger do not consume script": {
+			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.sh\n    - ruby -Ilib -rlogger p.sh\n",
+			map[int]string{3: "error"},
+		},
+		"perl -I skips separate option arg and attached -Mstrict/-mwarnings do not trigger -c": {
+			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.sh\n    - perl -I lib -Mstrict -mwarnings p.sh\n",
+			map[int]string{3: "error"},
+		},
+		"perl attached -Ilib does not consume script": {
+			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.sh\n    - perl -Ilib p.sh\n",
+			map[int]string{3: "error"},
+		},
+		"perl -M and -m do not consume separate argument": {
+			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.sh\n    - perl -M JSON p.sh\n    - perl -m strict p.sh\n",
+			map[int]string{3: "warn"},
+		},
+		"node -r, --require, --import, --loader, and --env-file skip option args": {
+			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.sh\n    - node -r ./hook.js --require ./other.js --import ./esm.mjs --loader ./ldr.mjs --env-file .env p.sh\n",
+			map[int]string{3: "error"},
+		},
+		"node --require= and attached -r do not consume script": {
+			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.sh\n    - node --require=./hook.js -r./other.js p.sh\n",
+			map[int]string{3: "error"},
+		},
+		"bash --rcfile and --init-file skip option args": {
+			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.sh\n    - bash --rcfile rc --init-file init p.sh\n",
+			map[int]string{3: "error"},
+		},
 		"sh -c inline command stays warn": {
 			"job:\n  script:\n    - printf %s " + b + " | base32 -d > p.sh\n    - sh -c 'cat p.sh'\n",
 			map[int]string{3: "warn"},
