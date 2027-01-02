@@ -465,6 +465,15 @@ You don't need an open issue to contribute an idea. If you hit a pattern in a re
 
 This applies to your AI tool as much as to you. A tool's output reads as plausible whether or not it is right, so [verify it against the source yourself](https://arxiv.org/abs/2211.03622) rather than trusting it because it looks correct. If you used one, it should have done this thinking with you: a pull request that restates the issue title with no sign that the premise was tested reads as unreviewed, whoever or whatever wrote it.
 
+## Good first issues
+
+Issues labelled `good first issue` are kept small on purpose, so that someone new to glsec can learn the codebase by working on one. They are not a backlog to clear.
+
+- Take one at a time, and at most two in total. After that, pick an issue labelled `help wanted` and leave the rest for the next newcomer.
+- Comment on the issue before you start, so others can see it is taken. If someone has already claimed it, pick another.
+- Do the work yourself. An AI tool can help you understand the code, but a pull request that was generated end to end, with no sign that you read the code and tested the premise, misses the point of the label and will be closed.
+- Pull requests for several good first issues opened at the same time by one person will be closed, except the first.
+
 ## AI-assisted contributions
 
 You're welcome to use AI tools. What counts is the change itself and that you stand behind it:
