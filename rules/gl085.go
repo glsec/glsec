@@ -47,6 +47,11 @@ var allowedToolsRe = mustCompilePrefiltered(`--allowed-?[Tt]ools[=\s]+`)
 
 var bashToolRe = mustCompilePrefiltered(`\bBash(\([^)]*\))?`)
 
+// toolArgRe matches a single tool name or comma-separated tool specs
+// (e.g. Read, Bash(*), Bash(git diff:*), mcp__github__list_issues).
+// Used to bound variadic --allowedTools arguments before a positional prompt.
+var toolArgRe = mustCompilePrefiltered(`^[A-Za-z_][\w.:/-]*(?:\([^)]*\))?(?:\s*,\s*[A-Za-z_][\w.:/-]*(?:\([^)]*\))?)*$`)
+
 // agentPromptVarRe matches the GL002 user-controlled variables, which include
 // the comment that triggered a GitLab Duo flow (AI_FLOW_INPUT, AI_FLOW_CONTEXT).
 var agentPromptVarRe = mustCompilePrefiltered(`\$\{?(` + strings.Join(userControlledVars, "|") + `)\b`)
@@ -138,15 +143,15 @@ func checkAgentLine(line string) (agentLine, bool) {
 // unrestrictedBash reports a Claude Code --allowedTools value that grants Bash
 // without a command pattern, or with the match-all pattern Bash(*).
 func unrestrictedBash(segment string) string {
-	loc := allowedToolsRe.FindStringIndex(segment)
-	if loc == nil {
-		return ""
-	}
-	value := flagValue(segment[loc[1]:])
-	for _, m := range bashToolRe.FindAllStringSubmatch(value, -1) {
-		pattern := strings.TrimSpace(strings.Trim(m[1], "()"))
-		if m[1] == "" || pattern == "*" || pattern == ":*" {
-			return "--allowedTools " + m[0]
+	for _, loc := range allowedToolsRe.FindAllStringIndex(segment, -1) {
+		eq := strings.Contains(segment[loc[0]:loc[1]], "=")
+		for _, value := range allowedToolValues(segment[loc[1]:], eq) {
+			for _, m := range bashToolRe.FindAllStringSubmatch(value, -1) {
+				pattern := strings.TrimSpace(strings.Trim(m[1], "()"))
+				if m[1] == "" || pattern == "*" || pattern == ":*" {
+					return "--allowedTools " + m[0]
+				}
+			}
 		}
 	}
 	return ""
@@ -197,18 +202,44 @@ func workflowAllowsMR(mapping *yaml.Node) bool {
 	return false
 }
 
-// flagValue returns a flag's argument: up to the closing quote when quoted,
-// otherwise up to the next whitespace. Tool patterns such as
-// Bash(git --no-pager diff:*) contain spaces and dashes of their own.
-func flagValue(s string) string {
+// allowedToolValues collects the argument values of --allowedTools. With =,
+// only the single bound value is read. With whitespace, --allowedTools is
+// variadic (<tools...>), so subsequent words are collected up to the next flag
+// while each word looks like a tool spec, stopping before a positional prompt
+// (#1689).
+func allowedToolValues(s string, eq bool) []string {
+	first, rest := nextFlagToken(s)
+	vals := []string{first}
+	if eq {
+		return vals
+	}
+	for {
+		rest = strings.TrimLeft(rest, " \t")
+		if rest == "" || rest[0] == '-' {
+			break
+		}
+		tok, next := nextFlagToken(rest)
+		if !toolArgRe.MatchString(tok) {
+			break
+		}
+		vals = append(vals, tok)
+		rest = next
+	}
+	return vals
+}
+
+// nextFlagToken returns one shell-quoted or whitespace-delimited token and the
+// remaining slice after it. Tool patterns such as Bash(git --no-pager diff:*)
+// contain spaces and dashes of their own.
+func nextFlagToken(s string) (string, string) {
 	if s != "" && (s[0] == '"' || s[0] == '\'') {
 		if end := strings.IndexByte(s[1:], s[0]); end >= 0 {
-			return s[1 : end+1]
+			return s[1 : end+1], s[end+2:]
 		}
-		return s[1:]
+		return s[1:], ""
 	}
 	if end := strings.IndexAny(s, " \t"); end >= 0 {
-		return s[:end]
+		return s[:end], s[end:]
 	}
-	return s
+	return s, ""
 }
