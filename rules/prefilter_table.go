@@ -56,7 +56,7 @@ var prefilterTable = map[string]prefilterLits{
 	"(?:^|[;&|(]|\\$\\()\\s*(?:sudo\\s+)?ps\\s+[a-zA-Z]*e[a-zA-Z]*(?:\\s|$)":                                    {anyOf: []string{"ps"}},
 	"(?:^|[;&|({])\\s*(dig|nslookup|host|drill)\\s[^;&|\\n]*(?:\\$\\((?:[^()]|\\([^()]*\\))*\\)|`[^`]*`)":       {anyOf: []string{"dig", "nslookup", "host", "drill"}},
 	"(?:^|[\\s\"'])[A-Za-z_][A-Za-z0-9_]*=[\"']?\\$(?:\\{([A-Za-z_][A-Za-z0-9_]*)\\}|([A-Za-z_][A-Za-z0-9_]*))": {anyOf: []string{"=$", "=\"$", "='$"}},
-	"(?:^|[\\s;&|(/])(?:doas|exec|ionice|nice|nohup|stdbuf|sudo|time|timeout)\\s":                               {anyOf: []string{"doas", "exec", "nice", "nohup", "stdbuf", "sudo", "time"}},
+	"(?:^|[\\s;&|(/])(?:doas|exec|ionice|nice|nohup|stdbuf|sudo|time|timeout|xargs)\\s":                         {anyOf: []string{"doas", "exec", "nice", "nohup", "stdbuf", "sudo", "time", "xargs"}},
 	"(?:^|[\\s;&|(])(?:el)?if\\s": {anyOf: []string{"if"}},
 	"(?:^|[\\s;&|(])(?:env|printenv|export\\s+-p|cat\\s+/proc/(?:self|\\$\\$|[0-9]+)/environ)\\s*(?:>>?\\s*(\\S+)|\\|\\s*tee\\s+(?:(?:-a|--append)\\s+)?(\\S+))": {anyOf: []string{"env", "export"}},
 	"(?:^|[\\s;&|(])([A-Za-z_][A-Za-z0-9_]*)=[\"']?\\$\\(\\s*git\\s+rev-parse\\s+(?:--verify\\s+)?(?:HEAD|\\$\\{?CI_COMMIT_SHA\\}?):[^\\s)\"']+\\s*\\)":          {anyOf: []string{"rev-parse"}},

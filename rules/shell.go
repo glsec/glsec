@@ -536,6 +536,13 @@ var commandWrappers = map[string]commandWrapper{
 	"nohup":   {},
 	"time":    {values: "fo", long: []string{"--format", "--output"}},
 	"exec":    {values: "a"},
+	// xargs runs its command with arguments read from stdin (#1693). The
+	// values cover GNU and BSD; -e, -i, -l and --eof, --replace, --max-lines
+	// take an optional attached value, so they never consume the next word.
+	"xargs": {values: "adEIJLnPRSs", long: []string{
+		"--arg-file", "--delimiter", "--max-args", "--max-procs", "--max-chars",
+		"--process-slot-var",
+	}},
 }
 
 // skip drops the wrapper's options and arguments from the words after its

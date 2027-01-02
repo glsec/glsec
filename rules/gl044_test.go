@@ -335,3 +335,62 @@ func TestGL044_HistoryOnly(t *testing.T) {
 		}
 	}
 }
+
+// xargs runs the checkout with the words it reads as arguments; the checkout
+// itself is what GL044 reports (#1693).
+func TestGL044_XargsCheckout(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		want int
+	}{
+		{`xargs git checkout FETCH_HEAD -- < /tmp/mr-files.txt`, 1},
+		{`xargs -r git checkout FETCH_HEAD -- < /tmp/mr-files.txt`, 1},
+		{`cat /tmp/mr-files.txt | xargs -n 1 git checkout FETCH_HEAD --`, 1},
+		{`echo scripts | xargs git checkout "$CI_MERGE_REQUEST_SOURCE_BRANCH_SHA" --`, 1},
+		{`git diff --name-only FETCH_HEAD | xargs -I{} git checkout FETCH_HEAD -- {}`, 1},
+		{`xargs git checkout "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" -- < /tmp/mr-files.txt`, 0},
+		{`xargs git log --oneline < /tmp/mr-files.txt`, 0},
+	} {
+		t.Run(tc.line, func(t *testing.T) {
+			f := findings044(t, `
+metadata:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - git fetch origin "$CI_MERGE_REQUEST_SOURCE_BRANCH_SHA"
+    - `+tc.line+`
+    - python3 scripts/metadata.py
+`)
+			if len(f) != tc.want {
+				t.Fatalf("expected %d findings, got %d", tc.want, len(f))
+			}
+		})
+	}
+}
+
+// A job that fetches its own HEAD checks out nothing from the merge request,
+// even through xargs (#1693).
+func TestGL044_XargsOwnHeadNotFlagged(t *testing.T) {
+	f := findings044(t, `
+test:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - git fetch "$PWD" HEAD && ( git diff --name-only FETCH_HEAD | xargs git checkout -f FETCH_HEAD ) && make
+`)
+	if len(f) != 0 {
+		t.Fatalf("expected no finding, got %d", len(f))
+	}
+}
+
+func TestGL044_XargsWithoutMRTriggerNotFlagged(t *testing.T) {
+	f := findings044(t, `
+build:
+  script:
+    - git fetch origin "$CI_MERGE_REQUEST_SOURCE_BRANCH_SHA"
+    - xargs git checkout FETCH_HEAD -- < /tmp/mr-files.txt
+`)
+	if len(f) != 0 {
+		t.Fatalf("expected no finding, got %d", len(f))
+	}
+}

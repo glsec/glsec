@@ -175,6 +175,17 @@ func TestUnwrapCommandWrappers(t *testing.T) {
 		{"timeout 60 FOO=1 npm ci", "npm ci"},
 		{"/usr/bin/sudo npm ci", "npm ci"},
 		{"command -v npm", "-v npm"},
+		{"xargs git checkout FETCH_HEAD --", "git checkout FETCH_HEAD --"},
+		{"xargs -r -0 git checkout FETCH_HEAD", "git checkout FETCH_HEAD"},
+		{"xargs -n 1 -P 4 git checkout FETCH_HEAD", "git checkout FETCH_HEAD"},
+		{"xargs -n1 -I {} git checkout FETCH_HEAD -- {}", "git checkout FETCH_HEAD -- {}"},
+		{"xargs -I{} git checkout FETCH_HEAD -- {}", "git checkout FETCH_HEAD -- {}"},
+		{"xargs -a files.txt -d , git checkout FETCH_HEAD", "git checkout FETCH_HEAD"},
+		{"xargs --max-args 1 --arg-file=files.txt git checkout FETCH_HEAD", "git checkout FETCH_HEAD"},
+		{"xargs -i git checkout FETCH_HEAD -- {}", "git checkout FETCH_HEAD -- {}"},
+		{"xargs --replace git checkout FETCH_HEAD -- {}", "git checkout FETCH_HEAD -- {}"},
+		{"xargs -J % git checkout FETCH_HEAD -- %", "git checkout FETCH_HEAD -- %"},
+		{"sudo xargs git checkout FETCH_HEAD", "git checkout FETCH_HEAD"},
 	} {
 		got := strings.Join(unwrapCommand(strings.Fields(tc.in)), " ")
 		if got != tc.want {

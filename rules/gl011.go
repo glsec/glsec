@@ -49,6 +49,11 @@ var pipeInto = pipeIntoPattern()
 func pipeIntoPattern() string {
 	wrappers := make([]string, 0, len(commandWrappers)+1)
 	for _, name := range slices.Sorted(maps.Keys(commandWrappers)) {
+		// xargs turns its input into arguments, not code: `curl … | xargs sh`
+		// runs the words it reads as a script path, not the download.
+		if name == "xargs" {
+			continue
+		}
 		wrapper := commandWrappers[name]
 		options := []string{}
 		if wrapper.values != "" {

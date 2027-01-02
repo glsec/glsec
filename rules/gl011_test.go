@@ -545,6 +545,8 @@ func TestGL011_WrappedPipeToShell(t *testing.T) {
 		{`curl -fsSL https://example.com/x.txt | env | sort`, 0},
 		{`curl -fsSL https://example.com/x.txt | timeout 10 tee out.txt`, 0},
 		{`curl -fsSL https://example.com/x.txt | nohup cat`, 0},
+		{`curl -fsSL https://example.com/list.txt | xargs sh`, 0},
+		{`curl -fsSL https://example.com/list.txt | xargs -n1 bash`, 0},
 		{`curl -fsSL https://example.com/x.sh | timeout 60 bash -c 'echo data'`, 0},
 		{`curl -fsSL https://example.com/x.sh | timeout -s KILL 60 tee x`, 0},
 		{`curl -sSL https://install.python-poetry.org | python3.11 -`, 1},
