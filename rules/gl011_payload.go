@@ -145,10 +145,29 @@ var interpreterNames = map[string]bool{
 	"pwsh": true, "powershell": true, "source": true, ".": true, "eval": true,
 }
 
+// interpreterOpts describes which options of a script interpreter pass inline
+// code (or a module name) instead of a script file, and which options consume
+// the next word as their argument (#1681).
+type interpreterOpts struct {
+	noExecShort string
+	noExecLong  []string
+	argShort    string
+	plusOpts    bool
+}
+
+var (
+	shOpts     = interpreterOpts{noExecShort: "c", argShort: "oO", plusOpts: true}
+	pythonOpts = interpreterOpts{noExecShort: "cm"}
+	rubyOpts   = interpreterOpts{noExecShort: "ce"}
+	perlOpts   = interpreterOpts{noExecShort: "ceE"}
+	nodeOpts   = interpreterOpts{noExecShort: "cep", noExecLong: []string{"--eval", "--print", "--check"}}
+)
+
 // scriptInterpreters run a file given as their first non-option argument.
-var scriptInterpreters = map[string]bool{
-	"sh": true, "bash": true, "dash": true, "zsh": true, "ksh": true, "ash": true,
-	"python": true, "python2": true, "python3": true, "ruby": true, "perl": true, "node": true,
+var scriptInterpreters = map[string]interpreterOpts{
+	"sh": shOpts, "bash": shOpts, "dash": shOpts, "zsh": shOpts, "ksh": shOpts, "ash": shOpts,
+	"python": pythonOpts, "python2": pythonOpts, "python3": pythonOpts,
+	"ruby": rubyOpts, "perl": perlOpts, "node": nodeOpts,
 }
 
 // executedScriptPaths returns the files a line runs as a script: the argument
@@ -160,12 +179,16 @@ func executedScriptPaths(line string) []string {
 	for _, c := range shellCommands(line) {
 		words := commandWords(c.text)
 		name := commandName(words)
-		switch {
-		case name == "." || name == "source":
+		switch name {
+		case ".", "source":
 			if len(words) > 1 {
 				paths = append(paths, words[1])
 			}
-		case scriptInterpreters[name]:
+		default:
+			opts, ok := scriptInterpreters[name]
+			if !ok {
+				continue
+			}
 			for idx := 1; idx < len(words); idx++ {
 				w := words[idx]
 				if w == "--" {
@@ -174,9 +197,12 @@ func executedScriptPaths(line string) []string {
 					}
 					break
 				}
-				if strings.HasPrefix(w, "-") {
-					if runsCommandString(w) {
-						break // -c/-e: the code is inline, not a file
+				if isInterpreterOption(w, opts) {
+					if runsCommandString(w, opts) {
+						break // -c/-e/-m: the code is inline (or a module), not a file
+					}
+					if takesOptionArg(w, opts) {
+						idx++
 					}
 					continue
 				}
@@ -188,15 +214,28 @@ func executedScriptPaths(line string) []string {
 	return paths
 }
 
+func isInterpreterOption(w string, opts interpreterOpts) bool {
+	return len(w) > 1 && (w[0] == '-' || opts.plusOpts && w[0] == '+')
+}
+
 // runsCommandString reports an interpreter flag whose value is an inline
-// command string rather than a script file: -c, -e, --eval and the like, also
-// bundled as in sh -xc.
-func runsCommandString(flag string) bool {
-	switch flag {
-	case "-c", "-e", "-E", "-p", "--eval", "--print", "--command":
-		return true
+// command string (or module name) rather than a script file, also bundled as in
+// sh -xc (#1681).
+func runsCommandString(flag string, opts interpreterOpts) bool {
+	if strings.HasPrefix(flag, "--") {
+		for _, long := range opts.noExecLong {
+			if flag == long || strings.HasPrefix(flag, long+"=") {
+				return true
+			}
+		}
+		return false
 	}
-	return len(flag) > 1 && flag[0] == '-' && flag[1] != '-' && strings.ContainsRune(flag[1:], 'c')
+	return flag[0] == '-' && strings.ContainsAny(flag[1:], opts.noExecShort)
+}
+
+func takesOptionArg(flag string, opts interpreterOpts) bool {
+	return opts.argShort != "" && !strings.HasPrefix(flag, "--") &&
+		strings.ContainsRune(opts.argShort, rune(flag[len(flag)-1]))
 }
 
 // payloadDecoder reports a command that decodes an encoded payload and the
