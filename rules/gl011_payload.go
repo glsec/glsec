@@ -147,25 +147,53 @@ var interpreterNames = map[string]bool{
 
 // interpreterOpts describes which options of a script interpreter pass inline
 // code (or a module name) instead of a script file, and which options consume
-// the next word as their argument (#1681).
+// the next word as their argument (#1681, #1690).
 type interpreterOpts struct {
-	noExecShort string
-	noExecLong  []string
-	argShort    string
-	plusOpts    bool
+	noExecShort      string
+	noExecLong       []string
+	argShort         string
+	attachedArgShort string
+	argLong          []string
+	plusOpts         bool
 }
 
 var (
 	shOpts     = interpreterOpts{noExecShort: "c", argShort: "oO", plusOpts: true}
-	pythonOpts = interpreterOpts{noExecShort: "cm"}
-	rubyOpts   = interpreterOpts{noExecShort: "ce"}
-	perlOpts   = interpreterOpts{noExecShort: "ceE"}
-	nodeOpts   = interpreterOpts{noExecShort: "cep", noExecLong: []string{"--eval", "--print", "--check"}}
+	bashOpts   = interpreterOpts{noExecShort: "c", argShort: "oO", argLong: []string{"--rcfile", "--init-file"}, plusOpts: true}
+	pythonOpts = interpreterOpts{noExecShort: "cm", argShort: "WX", argLong: []string{"--check-hash-based-pycs"}}
+	rubyOpts   = interpreterOpts{noExecShort: "ce", argShort: "rIEC"}
+	perlOpts   = interpreterOpts{noExecShort: "ceE", argShort: "I", attachedArgShort: "Mm"}
+	nodeOpts   = interpreterOpts{
+		noExecShort: "cep",
+		noExecLong:  []string{"--eval", "--print", "--check"},
+		argShort:    "rC",
+		argLong: []string{
+			"--conditions", "--cpu-prof-dir", "--cpu-prof-interval", "--cpu-prof-name",
+			"--debug-port", "--diagnostic-dir", "--disable-proto", "--dns-result-order",
+			"--env-file", "--env-file-if-exists",
+			"--es-module-specifier-resolution", "--experimental-loader",
+			"--experimental-policy", "--experimental-specifier-resolution",
+			"--heap-prof-dir", "--heap-prof-interval", "--heap-prof-name",
+			"--heapsnapshot-near-heap-limit", "--heapsnapshot-signal",
+			"--icu-data-dir", "--import", "--input-type",
+			"--inspect-port", "--inspect-publish-uid", "--loader",
+			"--max-http-header-size", "--openssl-config", "--policy-integrity",
+			"--redirect-warnings", "--report-dir", "--report-directory",
+			"--report-filename", "--report-signal", "--require",
+			"--secure-heap", "--secure-heap-min", "--snapshot-blob",
+			"--test-concurrency", "--test-name-pattern", "--test-reporter",
+			"--test-reporter-destination", "--test-shard", "--test-timeout",
+			"--title", "--tls-cipher-list", "--tls-keylog",
+			"--trace-event-categories", "--trace-event-file-pattern",
+			"--unhandled-rejections", "--use-largepages", "--v8-pool-size",
+			"--watch-path",
+		},
+	}
 )
 
 // scriptInterpreters run a file given as their first non-option argument.
 var scriptInterpreters = map[string]interpreterOpts{
-	"sh": shOpts, "bash": shOpts, "dash": shOpts, "zsh": shOpts, "ksh": shOpts, "ash": shOpts,
+	"sh": shOpts, "bash": bashOpts, "dash": shOpts, "zsh": shOpts, "ksh": shOpts, "ash": shOpts,
 	"python": pythonOpts, "python2": pythonOpts, "python3": pythonOpts,
 	"ruby": rubyOpts, "perl": perlOpts, "node": nodeOpts,
 }
@@ -220,7 +248,8 @@ func isInterpreterOption(w string, opts interpreterOpts) bool {
 
 // runsCommandString reports an interpreter flag whose value is an inline
 // command string (or module name) rather than a script file, also bundled as in
-// sh -xc (#1681).
+// sh -xc (#1681). Scanning stops at any short option that takes an argument so
+// attached values like -Mstrict or -Waction are not misread as further flags.
 func runsCommandString(flag string, opts interpreterOpts) bool {
 	if strings.HasPrefix(flag, "--") {
 		for _, long := range opts.noExecLong {
@@ -230,12 +259,42 @@ func runsCommandString(flag string, opts interpreterOpts) bool {
 		}
 		return false
 	}
-	return flag[0] == '-' && strings.ContainsAny(flag[1:], opts.noExecShort)
+	if flag[0] != '-' {
+		return false
+	}
+	for i := 1; i < len(flag); i++ {
+		if strings.IndexByte(opts.noExecShort, flag[i]) >= 0 {
+			return true
+		}
+		if strings.IndexByte(opts.argShort, flag[i]) >= 0 || strings.IndexByte(opts.attachedArgShort, flag[i]) >= 0 {
+			return false
+		}
+	}
+	return false
 }
 
+// takesOptionArg reports whether flag consumes the next word as its argument:
+// a matching long option without =VALUE, or a short option whose argument is
+// not attached to the same word (#1690). Options in attachedArgShort (such as
+// perl -M/-m) end the cluster scan without ever consuming a separate word.
 func takesOptionArg(flag string, opts interpreterOpts) bool {
-	return opts.argShort != "" && !strings.HasPrefix(flag, "--") &&
-		strings.ContainsRune(opts.argShort, rune(flag[len(flag)-1]))
+	if strings.HasPrefix(flag, "--") {
+		for _, long := range opts.argLong {
+			if flag == long {
+				return true
+			}
+		}
+		return false
+	}
+	for i := 1; i < len(flag); i++ {
+		if strings.IndexByte(opts.argShort, flag[i]) >= 0 {
+			return i == len(flag)-1
+		}
+		if strings.IndexByte(opts.attachedArgShort, flag[i]) >= 0 {
+			return false
+		}
+	}
+	return false
 }
 
 // payloadDecoder reports a command that decodes an encoded payload and the
